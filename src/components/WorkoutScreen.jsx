@@ -70,7 +70,7 @@ function SetRow({ idx, set, prevSet, accent, isActive, role, suggestWeight, onCh
         <div className="flex items-center gap-1.5 mt-0.5 ml-8">
           <SetRoleTag role={role} />
           <span className="text-[10.5px]" style={{ color: C.ink4 }}>
-            {role === "warmup" ? "50% lower than previous weight" : "30% lower than previous weight"}
+            {role === "warmup" ? "50% lower than your working weight" : "30% lower than previous weight"}
           </span>
         </div>
       )}
