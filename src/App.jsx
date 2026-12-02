@@ -20,6 +20,7 @@ import { FB_ENABLED, fbDeleteSession, fbLoadData, fbLoadSessions, fbSaveData, fb
 import { ROTATION, generateInsights, recommendNextDay, spendInsightBudget, visibleInsights } from "./lib/insights";
 import { normalizeLiftName } from "./lib/muscleMapping";
 import { ensureNotifyPermission } from "./lib/notifications";
+import { setRestOverride } from "./lib/restPlan";
 import { buildActiveSession, committedAccum, isCardioExercise, migrateSession, pruneSessions, repairLegacyDayIds, sessionVolume, toActiveExercise } from "./lib/sessionUtils";
 import { makeId } from "./lib/id";
 import { downloadBackup, mergeBackup, parseBackup } from "./lib/backup";
@@ -287,6 +288,16 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
     if (uid) fbSaveData(uid, "profile", np).then(reportSyncResult);
   }
 
+  // Rest the user picked for one exercise, remembered by lift name so the next
+  // session starts with it. It lives in the profile, which already syncs and
+  // is carried by backup/restore.
+  function handleUpdateExerciseRest(liftName, seconds) {
+    const np = { ...profile, restOverrides: setRestOverride(profile.restOverrides, liftName, seconds) };
+    setProfile(np);
+    window.storage.set(keyFor(PROFILE_KEY, auth.user), JSON.stringify(np)).catch(() => {});
+    if (uid) fbSaveData(uid, "profile", np).then(reportSyncResult);
+  }
+
   function handleUpdateLandmarks(next) {
     setLandmarkOverrides(next);
     window.storage.set(keyFor(LANDMARKS_KEY, auth.user), JSON.stringify(next)).catch(() => {});
@@ -409,7 +420,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
     setSideDays((prev) => { const next = prev.filter((d) => d.id !== dayId); saveSideDays(next); return next; });
   }
   function handleStartSideDay(day) {
-    const fresh = buildActiveSession(day);
+    const fresh = buildActiveSession(day, profile.restOverrides);
     setActive(fresh); persistActive(fresh); setScreen("workout"); ensureNotifyPermission();
   }
 
@@ -526,7 +537,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
       if (active.dayId === day.id) { setScreen("workout"); return; }
       if (!window.confirm(`You have ${active.dayTitle} in progress. Starting ${day.title} will discard it. Proceed?`)) return;
     }
-    const fresh = buildActiveSession(allDaysById[day.id] || day);
+    const fresh = buildActiveSession(allDaysById[day.id] || day, profile.restOverrides);
     setActive(fresh); persistActive(fresh); setScreen("workout"); ensureNotifyPermission();
   }
   function handleResume() { setScreen("workout"); }
@@ -551,7 +562,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
     // doesn't silently rewrite the template the way it used to. Adding from Day Preview
     // is an edit of the day itself, so that path still writes through immediately.
     if (addReturnTo === "workout" && active && active.dayId === dayId) {
-      const next = { ...active, exercises: [...active.exercises, ...added.map(toActiveExercise)] };
+      const next = { ...active, exercises: [...active.exercises, ...added.map((e) => toActiveExercise(e, profile.restOverrides))] };
       setActive(next); persistActive(next); setScreen("workout");
       return;
     }
@@ -819,7 +830,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
         {screen === "editsession" && editingSession && <EditSessionScreen session={editingSession} onSave={handleSaveEditedSession} onBack={() => { setEditingSession(null); setScreen("history"); }} onDelete={(id) => { handleDeleteSessions([id]); setEditingSession(null); setScreen("history"); }} />}
         {screen === "profile" && <ProfileScreen sessions={sessions} customDays={customDays} dayAdds={dayAdds} user={auth.user} auth={auth} syncStatus={syncStatus} syncError={syncError} lastSyncedAt={lastSyncedAt} onForceSync={handleForceSync} profileName={profileName} firstName={profile.firstName} lastName={profile.lastName} onUpdateName={handleUpdateName} bodyWeight={profile.bodyWeight} onUpdateBodyWeight={handleUpdateBodyWeight} landmarkOverrides={landmarkOverrides} onUpdateLandmarks={handleUpdateLandmarks} onBackup={handleBackup} onRestore={handleRestore} />}
         {screen === "coach" && <CoachScreen insights={insights} queued={queuedInsights} onDismissInsight={handleDismissInsight} nextDay={nextDay} onBack={() => setScreen("home")} onStartNext={handleSelectDay} profileName={profileName} />}
-        {screen === "workout" && active && <WorkoutScreen active={active} setActive={setActive} sessions={sessions} persistActive={persistActive} onFinish={handleFinish} onExit={() => setScreen("home")} onAddExercise={handleAddExerciseFromWorkout} onDiscard={handleDiscardActive} />}
+        {screen === "workout" && active && <WorkoutScreen active={active} setActive={setActive} sessions={sessions} persistActive={persistActive} onFinish={handleFinish} onExit={() => setScreen("home")} onAddExercise={handleAddExerciseFromWorkout} onDiscard={handleDiscardActive} onUpdateExerciseRest={handleUpdateExerciseRest} />}
         {screen === "newday" && <NewDayScreen onSave={handleSaveNewDay} onSaveSide={handleSaveSideDay} onCancel={() => setScreen("home")} customExercises={customExercises} onNewCustomExercise={handleNewCustomExercise} sideDays={sideDays} onStartSideDay={handleStartSideDay} onDeleteSideDay={handleDeleteSideDay} />}
         {screen === "summary" && lastFinished && <SummaryScreen session={lastFinished} onDone={() => setScreen("home")} />}
         {showNav && <BottomNav screen={screen} setScreen={setScreen} />}

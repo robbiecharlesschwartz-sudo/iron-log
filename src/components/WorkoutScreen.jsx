@@ -8,10 +8,22 @@ import { Ring } from "./atoms";
 import { ACCENT, C, CARD_SHADOW } from "../lib/constants";
 import { computeSupersetGroups, firstUndoneIn, groupRestValue, handsOffWithinRound, nextUndone, supersetGroupOf } from "../lib/supersets";
 import { ex } from "../lib/exerciseLibrary";
+import { MAX_REST, REST_STEP, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, suggestedDropWeight, workingWeightOf } from "../lib/restPlan";
 import { cancelRestNotification, scheduleRestNotification } from "../lib/notifications";
 import { committedAccum, fmtClock, fmtShortDate, formatSetGroups, isCardioExercise, isCardioOnlySession, lastPerformanceFor, liveTimes, relativeDays } from "../lib/sessionUtils";
 
-function SetRow({ idx, set, prevSet, accent, isActive, onChange, onStart, onEnd, onRemove }) {
+// Warmup and drop sets are the two rows that do not behave like the rest.
+function SetRoleTag({ role }) {
+  const warm = role === "warmup";
+  return (
+    <span className="text-[9px] uppercase tracking-wide font-bold px-1.5 py-[1px] rounded-full shrink-0"
+      style={{ color: warm ? C.ink3 : C.accent, backgroundColor: warm ? C.surface : C.accentSoft }}>
+      {warm ? "Warmup" : "Drop"}
+    </span>
+  );
+}
+
+function SetRow({ idx, set, prevSet, accent, isActive, role, suggestWeight, onChange, onStart, onEnd, onRemove }) {
   const weightNum = Number(set.weight) || 0;
   const delta = prevSet ? weightNum - (Number(prevSet.weight) || 0) : null;
 
@@ -20,6 +32,7 @@ function SetRow({ idx, set, prevSet, accent, isActive, onChange, onStart, onEnd,
       <div className="flex items-center gap-3 py-2 px-1">
         <div className="w-6 h-6 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: C.good }}><Check size={13} color="#fff" strokeWidth={3} /></div>
         <div className="tabular-nums text-[14px]" style={{ color: C.ink }}>{set.weight || 0} <span style={{ color: C.ink3 }}>lb</span> × {set.reps} <span style={{ color: C.ink3 }}>reps</span></div>
+        {role && <SetRoleTag role={role} />}
         <div className="ml-auto flex items-center gap-2.5">
           {delta !== null && delta !== 0 && <span className="text-[12px] tabular-nums flex items-center gap-0.5" style={{ color: delta > 0 ? C.good : C.bad }}>{delta > 0 ? <TrendingUp size={11} /> : <TrendingDown size={11} />}{delta > 0 ? "+" : ""}{delta}</span>}
           <button onClick={onRemove} className="p-1" aria-label="Remove set"><X size={13} style={{ color: C.ink4 }} /></button>
@@ -36,8 +49,9 @@ function SetRow({ idx, set, prevSet, accent, isActive, onChange, onStart, onEnd,
       <div className="flex items-center gap-2">
         <div className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 tabular-nums text-[12px] font-semibold"
           style={{ border: `1.5px solid ${isActive ? C.good : C.border2}`, color: isActive ? C.good : C.ink3 }}>{idx + 1}</div>
+        {role && <SetRoleTag role={role} />}
         <div className="flex items-center gap-1 flex-1">
-          <input type="number" inputMode="decimal" placeholder={prevSet ? String(prevSet.weight) : "0"} value={set.weight} onChange={(e) => onChange({ ...set, weight: e.target.value })} className="w-16 rounded-xl px-2.5 py-2 text-[15px] tabular-nums outline-none" style={{ backgroundColor: C.surface, color: C.ink }} />
+          <input type="number" inputMode="decimal" placeholder={suggestWeight ? String(suggestWeight) : prevSet ? String(prevSet.weight) : "0"} value={set.weight} onChange={(e) => onChange({ ...set, weight: e.target.value })} className="w-16 rounded-xl px-2.5 py-2 text-[15px] tabular-nums outline-none" style={{ backgroundColor: C.surface, color: C.ink }} />
           <span className="text-[11px]" style={{ color: C.ink3 }}>lb</span>
           <input type="number" inputMode="numeric" placeholder={prevSet ? String(prevSet.reps) : "0"} value={set.reps} onChange={(e) => onChange({ ...set, reps: e.target.value })} className="w-14 rounded-xl px-2.5 py-2 text-[15px] tabular-nums outline-none ml-1" style={{ backgroundColor: C.surface, color: C.ink }} />
           <span className="text-[11px]" style={{ color: C.ink3 }}>reps</span>
@@ -53,6 +67,11 @@ function SetRow({ idx, set, prevSet, accent, isActive, onChange, onStart, onEnd,
         )}
         <button onClick={onRemove} className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" aria-label="Remove set"><X size={13} style={{ color: C.ink4 }} /></button>
       </div>
+      {role === "drop" && suggestWeight > 0 && (
+        <div className="text-[10.5px] tabular-nums mt-0.5 ml-8" style={{ color: C.ink4 }}>
+          Drop to about {suggestWeight} lb — 30% off your top set
+        </div>
+      )}
       {prevSet && (
         <div className="text-[10.5px] tabular-nums mt-0.5 ml-8" style={{ color: C.ink4 }}>
           Last: {prevSet.weight} lb × {prevSet.reps}
@@ -141,13 +160,18 @@ function CardioTimer({ exercise }) {
 }
 
 
-function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAddSet, onRemoveSet, onSelectLift, onDeleteExercise, onUpdateNotes, dragHandleProps, linkedToNext, linkedFromPrev, activeSetIdx, onStartSet, onEndSet }) {
+function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAddSet, onRemoveSet, onSelectLift, onDeleteExercise, onUpdateNotes, onSetRest, dragHandleProps, linkedToNext, linkedFromPrev, activeSetIdx, onStartSet, onEndSet, inSuperset }) {
   const cardio = isCardioExercise(exercise);
   const doneCount = exercise.sets.filter((s) => s.done).length;
   const allDone = cardio ? !!exercise.cardioDone : (doneCount === exercise.sets.length && exercise.sets.length > 0);
   const liftOptions = [exercise.best, ...(exercise.subs || [])];
   const [notesOpen, setNotesOpen] = useState(false);
   const inGroup = linkedToNext || linkedFromPrev;
+  const setCount = exercise.sets.length;
+  const baseRest = Math.max(0, Math.round(Number(exercise.rest) || 0));
+  // What to put in the drop set: 30% off today's heaviest set if there is one,
+  // otherwise 30% off the heaviest set of the last session for this lift.
+  const dropHint = dropSetWeight(workingWeightOf(exercise.sets.filter((s) => s.done))) || suggestedDropWeight(prev && prev.sets);
 
   return (
     <div className="overflow-hidden" style={{
@@ -196,8 +220,23 @@ function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAd
             <button onClick={() => setNotesOpen(v => !v)} className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-[12px] font-semibold" style={{ backgroundColor: exercise.notes ? C.accentSoft : C.surface, color: exercise.notes ? C.accent : C.ink2 }}>
               <Activity size={13} /> Notes{exercise.notes ? " ✓" : ""}
             </button>
+            {!cardio && (
+              <div className="h-8 px-1 rounded-lg flex items-center gap-0.5" style={{ backgroundColor: C.surface }}>
+                <Clock size={12} style={{ color: C.ink3 }} />
+                <button onClick={() => onSetRest(baseRest - REST_STEP)} disabled={baseRest <= 0} className="w-6 h-7 rounded-md text-[15px] font-semibold leading-none" style={{ color: baseRest <= 0 ? C.ink4 : C.ink2 }} aria-label="Less rest">−</button>
+                <span className="tabular-nums text-[12px] font-semibold min-w-[34px] text-center" style={{ color: C.ink }}>{baseRest > 0 ? `${baseRest}s` : "off"}</span>
+                <button onClick={() => onSetRest(baseRest + REST_STEP)} disabled={baseRest >= MAX_REST} className="w-6 h-7 rounded-md text-[15px] font-semibold leading-none" style={{ color: baseRest >= MAX_REST ? C.ink4 : C.ink2 }} aria-label="More rest">+</button>
+              </div>
+            )}
             <button onClick={onDeleteExercise} className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-[12px] font-semibold ml-auto" style={{ backgroundColor: C.badSoft, color: C.bad }}><Trash2 size={13} /> Remove</button>
           </div>
+          {!cardio && baseRest > 0 && (
+            <div className="text-[11px] mb-3 -mt-1.5" style={{ color: C.ink4 }}>
+              {inSuperset
+                ? `Superset — every round rests ${baseRest}s.`
+                : `Rest ${baseRest}s between working sets${setCount >= 3 ? `, ${restAfterSet(baseRest, 0, setCount)}s after the warmup` : ""}${setCount >= 2 ? `, ${restAfterSet(baseRest, setCount - 2, setCount)}s before the drop set` : ""}.`}
+            </div>
+          )}
 
           {notesOpen && (
             <textarea value={exercise.notes || ""} onChange={e => onUpdateNotes(exercise.exId, e.target.value)} placeholder="Notes for this exercise (e.g. felt strong, tweaked grip)…"
@@ -227,6 +266,8 @@ function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAd
                 {exercise.sets.map((s, i) => (
                   <SetRow key={i} idx={i} set={s} prevSet={prev?.sets?.[i] || null} accent={accent}
                     isActive={activeSetIdx === i}
+                    role={isDropSet(i, setCount) ? "drop" : isWarmupSet(i, setCount) ? "warmup" : null}
+                    suggestWeight={isDropSet(i, setCount) ? dropHint : 0}
                     onChange={(ns) => onLogSet(exercise.exId, i, ns, false)}
                     onStart={() => onStartSet(exercise.exId, i)}
                     onEnd={() => onEndSet(exercise.exId, i)}
@@ -392,7 +433,7 @@ function SortableRow({ id, isBeingDragged, children }) {
 }
 
 
-export function WorkoutScreen({ active, setActive, sessions, persistActive, onFinish, onExit, onAddExercise, onDiscard }) {
+export function WorkoutScreen({ active, setActive, sessions, persistActive, onFinish, onExit, onAddExercise, onDiscard, onUpdateExerciseRest }) {
   const accent = isCardioOnlySession(active.exercises) ? C.cardio : (ACCENT[active.dayTag] || C.accent);
   const [openExId, setOpenExId] = useState(() => active.exercises.find((e) => (e.sets || []).some((s) => !s.done))?.exId || active.exercises[0]?.exId || null);
   const [, forceTick] = useState(0);
@@ -431,6 +472,33 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
 
   // Clean up any pending notification when leaving the workout screen.
   useEffect(() => () => cancelRestNotification(), []);
+
+  /* How long to rest after finishing a set.
+     A superset keeps one rest for the whole round — shaping it per member would
+     make the round's rest jump around depending on which exercise you happened to
+     finish on. Solo exercises get the warmup / drop-set shaping. */
+  function restTargetFor(group, exercise, setIdx) {
+    if (group && group.length > 1) return groupRestValue(group) || exercise.rest;
+    return restAfterSet(exercise.rest, setIdx, exercise.sets.length);
+  }
+
+  // Changing an exercise's rest applies to the set you are on now, and is
+  // remembered by lift name for the next session.
+  function handleSetRest(exId, seconds) {
+    const secs = clampRest(seconds);
+    const exercises = active.exercises.map((e) => (e.exId === exId ? { ...e, rest: secs } : e));
+    const ex = exercises.find((e) => e.exId === exId);
+    let next = { ...active, exercises };
+    // A rest already counting down retargets live, so the new number means something
+    // straight away rather than only from the next set.
+    if (active.phase === "resting" && ex) {
+      const group = supersetGroupOf(exercises, exId);
+      const lastDoneIdx = ex.sets.reduce((acc, st, i) => (st.done ? i : acc), -1);
+      if (lastDoneIdx >= 0) next = { ...next, restTarget: restTargetFor(group, ex, lastDoneIdx) };
+    }
+    setActive(next); persistActive(next);
+    if (ex && onUpdateExerciseRest) onUpdateExerciseRest(ex.selectedLift, secs);
+  }
 
   function endRest() {
     const now = Date.now();
@@ -483,9 +551,12 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
     // Auto-fill next undone set in same exercise with the logged weight/reps (if still empty)
     exercises = exercises.map((e) => {
       if (e.exId !== target.exId) return e;
+      const n = e.sets.length;
       return { ...e, sets: e.sets.map((st, i) => {
         if (i <= target.setIdx || st.done) return st;
-        return { ...st, weight: st.weight || weight, reps: st.reps || reps };
+        // The last set is a drop set, so it is filled 30% lighter, not matched.
+        const fill = isDropSet(i, n) ? (dropSetWeight(weight) || "") : weight;
+        return { ...st, weight: st.weight || fill, reps: st.reps || reps };
       })};
     });
     const afterTarget = nextUndone(exercises, focusExId);
@@ -501,7 +572,7 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
       next = { ...active, exercises, ...committedAccum(active, now), phase: "working", phaseStartedAt: now, restTarget: 0 };
       setOpenExId(afterTarget.exId);
     } else {
-      next = { ...active, exercises, ...committedAccum(active, now), phase: "resting", phaseStartedAt: now, restTarget: groupRestValue(group) || ex.rest };
+      next = { ...active, exercises, ...committedAccum(active, now), phase: "resting", phaseStartedAt: now, restTarget: restTargetFor(group, ex, target.setIdx) };
     }
     setActive(next); persistActive(next);
   }
@@ -515,9 +586,11 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
     if (isLog) {
       exercises = exercises.map((e) => {
         if (e.exId !== exId) return e;
+        const n = e.sets.length;
         return { ...e, sets: e.sets.map((st, i) => {
           if (i <= setIdx || st.done) return st;
-          return { ...st, weight: st.weight || newSet.weight || "", reps: st.reps || newSet.reps || "" };
+          const fill = isDropSet(i, n) ? (dropSetWeight(newSet.weight) || "") : (newSet.weight || "");
+          return { ...st, weight: st.weight || fill, reps: st.reps || newSet.reps || "" };
         })};
       });
     }
@@ -532,7 +605,7 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
         next = { ...next, ...committedAccum(active, now), phase: "working", phaseStartedAt: now, restTarget: 0 };
         setOpenExId(afterTarget.exId);
       } else if (active.phase !== "resting") {
-        next = { ...next, ...committedAccum(active, now), phase: "resting", phaseStartedAt: now, restTarget: groupRestValue(group) || ex2.rest };
+        next = { ...next, ...committedAccum(active, now), phase: "resting", phaseStartedAt: now, restTarget: restTargetFor(group, ex2, setIdx) };
         if (afterTarget) setOpenExId(afterTarget.exId);
       } else if (afterTarget) {
         setOpenExId(afterTarget.exId);
@@ -726,7 +799,8 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
                   isOpen={!isDragging && openExId === e.exId} onToggle={() => setOpenExId(openExId === e.exId ? null : e.exId)}
                   onLogSet={handleLogSet} onAddSet={handleAddSet} onRemoveSet={handleRemoveSet} onSelectLift={(l) => handleSelectLift(e.exId, l)}
                   onDeleteExercise={() => handleDeleteExercise(e.exId)}
-                  onUpdateNotes={handleUpdateNotes} dragHandleProps={handleProps}
+                  onUpdateNotes={handleUpdateNotes} onSetRest={(secs) => handleSetRest(e.exId, secs)}
+                  inSuperset={block.length > 1} dragHandleProps={handleProps}
                   linkedToNext={j < block.length - 1}
                   linkedFromPrev={j > 0}
                   activeSetIdx={liveActiveSet && liveActiveSet.exId === e.exId ? liveActiveSet.setIdx : null}

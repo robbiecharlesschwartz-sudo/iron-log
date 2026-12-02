@@ -31,6 +31,15 @@ createServer(async (req, res) => {
     });
     res.end(body);
   } catch {
+    // Client routes like /app have no file on disk. Vercel and Netlify rewrite them
+    // to index.html; do the same here, or every route but "/" 404s in local preview.
+    if (!extname(pathname)) {
+      try {
+        const body = await readFile(join(root, "index.html"));
+        res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+        return res.end(body);
+      } catch { /* fall through to 404 */ }
+    }
     res.writeHead(404, { "Cache-Control": "no-store" });
     res.end("not found");
   }

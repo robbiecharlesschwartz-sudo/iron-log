@@ -1,6 +1,7 @@
 import { ACCENT, C, RETENTION_DAYS } from "./constants";
 import { makeId } from "./id";
 import { normalizeLiftName } from "./muscleMapping";
+import { restForExercise } from "./restPlan";
 
 // Collapses a legacy randomized-suffix day ID (e.g. "push-a-k2j9x1p") back to its
 // canonical built-in form ("push-a"), left over from a since-fixed bug where the
@@ -122,7 +123,7 @@ export function pruneSessions(sessions) {
 
 
 
-export function toActiveExercise(e) {
+export function toActiveExercise(e, restOverrides) {
   const cardio = e.kind === "cardio" || e.section === "Cardio" || e.muscle === "Cardio";
   return {
     exId: e.id,
@@ -134,14 +135,14 @@ export function toActiveExercise(e) {
     muscle: e.muscle || e.section,
     setsLabel: e.setsLabel,
     repsLabel: e.repsLabel,
-    rest: e.rest,
+    rest: restForExercise(e, restOverrides),
     sets: cardio ? [] : Array.from({ length: e.prefill }, () => ({ weight: "", reps: "", done: false })),
     linkedToNext: !!e.linkedToNext,
   };
 }
 
 
-export function buildActiveSession(day) {
+export function buildActiveSession(day, restOverrides) {
   return {
     id: makeId(),
     dayId: day.id,
@@ -154,7 +155,7 @@ export function buildActiveSession(day) {
     workAccumSeconds: 0,
     restAccumSeconds: 0,
     restTarget: 0,
-    exercises: day.exercises.map(toActiveExercise),
+    exercises: day.exercises.map((e) => toActiveExercise(e, restOverrides)),
   };
 }
 

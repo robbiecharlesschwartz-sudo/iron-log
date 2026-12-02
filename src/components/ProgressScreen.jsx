@@ -3,6 +3,7 @@ import { Activity, ChevronDown, Search, TrendingDown, TrendingUp, X } from "luci
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { MuscleHeatmap } from "./MuscleHeatmap";
 import { Sparkline } from "./atoms";
+import { monthlyTrend, trendLabel } from "../lib/trend";
 import { ACCENT, C, CARD_SHADOW } from "../lib/constants";
 import { MUSCLE_ORDER } from "../lib/exerciseLibrary";
 import { ALL_TIME_DAYS, HEATMAP_REGIONS, MERGED_SOURCES, RANGE_OPTS, heatmapStatus, regionContributionsFor } from "../lib/heatmapData";
@@ -249,6 +250,7 @@ export function ProgressScreen({ sessions, bodyWeight, landmarkOverrides }) {
             const delta = d.points.length > 1 ? last - first : null;
             const accent = ACCENT[d.tag] || C.accent;
             const chartData = d.points.map(p => ({ date: p.dateKey, load: p.load }));
+            const trend = trendLabel(monthlyTrend(d.points, "load"));
             return (
               <div key={d.key} className="mb-4 rounded-2xl p-4" style={{ backgroundColor: C.bg, border: `1px solid ${C.border}` }}>
                 <div className="flex items-baseline justify-between mb-1">
@@ -259,6 +261,12 @@ export function ProgressScreen({ sessions, bodyWeight, landmarkOverrides }) {
                   <span className="text-[11px]" style={{ color: C.ink3 }}>{d.points.length} sessions</span>
                   {delta !== null && <span className="text-[11px] font-semibold tabular-nums" style={{ color: delta >= 0 ? C.good : C.bad }}>{delta >= 0 ? "▲" : "▼"} {Math.abs(Math.round(delta)).toLocaleString()} lb total load</span>}
                 </div>
+                {trend && (
+                  <div className="flex items-center justify-between mb-2 rounded-xl px-2.5 py-1.5" style={{ backgroundColor: C.surface }}>
+                    <span className="text-[10px] uppercase tracking-wide font-semibold" style={{ color: C.ink3 }}>Avg monthly change</span>
+                    <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: trend.startsWith("+") ? C.good : trend.startsWith("-") ? C.bad : C.ink3 }}>{trend}</span>
+                  </div>
+                )}
                 <div style={{ height: 120 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={chartData} margin={{ top: 6, right: 6, bottom: 0, left: 0 }}>
@@ -322,6 +330,7 @@ export function ProgressScreen({ sessions, bodyWeight, landmarkOverrides }) {
                 const open = expandedId === slot.key;
                 const chartData = slot.points.map((p) => ({ t: p.t, weight: p.weight, reps: p.reps, note: p.note, dateKey: p.dateKey }));
                 const s2w = bodyWeight ? (last / bodyWeight).toFixed(2) : null;
+                const wTrend = trendLabel(monthlyTrend(slot.points, "weight"));
                 return (
                   <div key={slot.key} className="rounded-2xl overflow-hidden" style={{ backgroundColor: C.bg, border: `1px solid ${open ? C.border2 : C.border}`, boxShadow: open ? CARD_SHADOW : "none" }}>
                     <button onClick={() => { setExpandedId(open ? null : slot.key); setSelectedPoint(null); }} className="w-full flex items-center gap-3 p-3.5 text-left">
@@ -338,6 +347,12 @@ export function ProgressScreen({ sessions, bodyWeight, landmarkOverrides }) {
                     </button>
                     {open && (
                       <div className="px-2 pb-3">
+                        {wTrend && (
+                          <div className="flex items-center justify-between mx-2 mb-2 rounded-xl px-2.5 py-1.5" style={{ backgroundColor: C.surface }}>
+                            <span className="text-[10px] uppercase tracking-wide font-semibold" style={{ color: C.ink3 }}>Avg monthly change</span>
+                            <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: wTrend.startsWith("+") ? C.good : wTrend.startsWith("-") ? C.bad : C.ink3 }}>{wTrend}</span>
+                          </div>
+                        )}
                         <div style={{ width: "100%", height: 168 }}>
                           <ResponsiveContainer>
                             <LineChart data={chartData} margin={{ top: 8, right: 16, left: -4, bottom: 0 }}

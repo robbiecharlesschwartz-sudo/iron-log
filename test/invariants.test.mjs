@@ -12,6 +12,8 @@ import { isFavorite, toggleFavorite } from "../src/lib/favorites.js";
 import { rangeLabel, sessionsInRange } from "../src/lib/excelExport.js";
 import { shouldEnterApp } from "../src/lib/route.js";
 import { groupRestValue, handsOffWithinRound, nextUndone, supersetGroupOf } from "../src/lib/supersets.js";
+import { monthlyTrend, trendLabel, MIN_TREND_DAYS } from "../src/lib/trend.js";
+import { DROP_REST_SECONDS, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, restForExercise, setRestOverride, suggestedDropWeight, workingWeightOf } from "../src/lib/restPlan.js";
 
 /* Every test here corresponds to an invariant in PROJECT_OVERVIEW.md §8, and every
    invariant there was a real bug that shipped and got reported. The point of the file is
@@ -586,4 +588,114 @@ test("focus keeps the next set inside the exercise you started", () => {
   assert.deepEqual(nextUndone(ex, "b"), { exId: "b", setIdx: 1 }, "stay in b until b is done");
   ex[1].sets[1].done = true;
   assert.deepEqual(nextUndone(ex, "b"), { exId: "a", setIdx: 0 }, "then fall back to what is left");
+});
+
+// --- average monthly change on the progress graphs ---------------------------
+const DAY = 86400000;
+const T0 = Date.UTC(2026, 0, 1);
+
+test("monthly trend is the slope per average month", () => {
+  // +200 lb every 30 days -> ~203 lb per 30.44-day month.
+  const pts = [0, 30, 60, 90].map((d, i) => ({ t: T0 + d * DAY, load: 1000 + i * 200 }));
+  const trend = monthlyTrend(pts, "load");
+  assert.ok(Math.abs(trend.perMonth - 203) < 1, `got ${trend.perMonth}`);
+  assert.equal(trend.points, 4);
+  assert.equal(trendLabel(trend), "+203 lb/mo");
+});
+
+test("monthly trend needs three sessions over three weeks", () => {
+  assert.equal(monthlyTrend([{ t: T0, load: 100 }, { t: T0 + 60 * DAY, load: 400 }], "load"), null,
+    "two points are just last-minus-first, which the card already shows");
+  const tight = [0, 3, 6].map((d) => ({ t: T0 + d * DAY, load: 100 }));
+  assert.equal(monthlyTrend(tight, "load"), null, `under ${MIN_TREND_DAYS} days is extrapolation`);
+  assert.equal(monthlyTrend([{ t: T0, load: 1 }, { t: T0, load: 2 }, { t: T0, load: 3 }], "load"), null,
+    "all on one day has no slope");
+});
+
+test("one freak session does not own the trend", () => {
+  const steady = [0, 14, 28, 42, 56].map((d, i) => ({ t: T0 + d * DAY, weight: 100 + i * 5 }));
+  const spiked = steady.map((p, i) => (i === 2 ? { ...p, weight: 400 } : p));
+  const a = monthlyTrend(steady, "weight").perMonth;
+  const b = monthlyTrend(spiked, "weight").perMonth;
+  assert.ok(Math.abs(b - a) < 2, `a spike mid-series moved the slope by ${Math.abs(b - a)}`);
+});
+
+test("trend labels read as plain signed numbers", () => {
+  assert.equal(trendLabel(null), null);
+  assert.equal(trendLabel({ perMonth: 0.2 }), "flat \u00b7 0 lb/mo");
+  assert.equal(trendLabel({ perMonth: -1240 }), "-1,240 lb/mo");
+  assert.equal(trendLabel({ perMonth: 5.6 }, "lb"), "+6 lb/mo");
+});
+
+// --- per-exercise rest, warmup set and drop set -----------------------------
+
+test("a normal exercise rests short, long, long, then hands off to the drop set", () => {
+  // 4 sets at 120s: warmup, two working sets, drop set.
+  assert.deepEqual([0, 1, 2, 3].map((i) => restAfterSet(120, i, 4)), [60, 120, 20, 120]);
+});
+
+test("three sets still get a warmup and a drop handoff", () => {
+  assert.deepEqual([0, 1, 2].map((i) => restAfterSet(90, i, 3)), [45, 20, 90]);
+});
+
+test("two sets have no room for a warmup, so the drop handoff wins", () => {
+  // Set 1 is both the first set and the second-to-last. Short rest, not 45s.
+  assert.deepEqual([0, 1].map((i) => restAfterSet(90, i, 2)), [20, 90]);
+});
+
+test("a single set is neither warmup nor drop", () => {
+  assert.equal(restAfterSet(90, 0, 1), 90);
+});
+
+test("rest stays off where it was off", () => {
+  // Cardio and anything the user set to 0 must not grow a 20s drop rest.
+  assert.deepEqual([0, 1, 2].map((i) => restAfterSet(0, i, 3)), [0, 0, 0]);
+});
+
+test("an already-short rest is never lengthened by the drop rule", () => {
+  assert.equal(restAfterSet(15, 1, 3), 15, `base 15s must not become ${DROP_REST_SECONDS}s`);
+});
+
+test("set roles match the rest rules that use them", () => {
+  assert.deepEqual([0, 1, 2, 3].map((i) => isWarmupSet(i, 4)), [true, false, false, false]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => isDropSet(i, 4)), [false, false, false, true]);
+  assert.equal(isWarmupSet(0, 2), false, "two sets: the first is not a warmup");
+  assert.equal(isDropSet(0, 1), false, "one set is not a drop set");
+});
+
+test("the drop set is always at least 30% lighter", () => {
+  for (const w of [135, 100, 95, 45, 225, 22.5, 10]) {
+    assert.ok(dropSetWeight(w) <= w * 0.7 + 1e-9, `${w} -> ${dropSetWeight(w)} is less than 30% off`);
+  }
+  assert.equal(dropSetWeight(135), 90);  // 94.5 rounded down to a loadable 90
+  assert.equal(dropSetWeight(100), 70);
+  assert.equal(dropSetWeight(0), 0);
+  assert.equal(dropSetWeight(-50), 0);
+});
+
+test("the suggestion comes from last session's heaviest set, not its drop set", () => {
+  const prev = [{ weight: 95 }, { weight: 135 }, { weight: 135 }, { weight: 90 }];
+  assert.equal(workingWeightOf(prev), 135, "the trailing 90 was last week's drop set");
+  assert.equal(suggestedDropWeight(prev), 90);
+  assert.equal(suggestedDropWeight([]), 0, "no history, no suggestion");
+  assert.equal(suggestedDropWeight([{ weight: "" }, { weight: 0 }]), 0);
+});
+
+test("a chosen rest beats the template, and clearing it gives the template back", () => {
+  const exercise = { best: "Barbell Bench Press", rest: 90 };
+  assert.equal(restForExercise(exercise, {}), 90);
+  const saved = setRestOverride({}, "Barbell Bench Press", 150);
+  assert.equal(restForExercise(exercise, saved), 150);
+  // Same lift written differently must find the same setting.
+  assert.equal(restForExercise({ best: "BB Bench Press", rest: 90 }, saved), 150);
+  assert.equal(restForExercise({ best: "Overhead Press", rest: 75 }, saved), 75, "other lifts untouched");
+  assert.equal(restForExercise(exercise, setRestOverride(saved, "Barbell Bench Press", 0)), 90);
+});
+
+test("rest values are clamped to something a timer can use", () => {
+  assert.equal(clampRest(2), 5);
+  assert.equal(clampRest(9999), 600);
+  assert.equal(clampRest(0), 0);
+  assert.equal(clampRest("abc"), 0);
+  assert.equal(clampRest(90.4), 90);
 });
