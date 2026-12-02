@@ -1,4 +1,4 @@
-const CACHE = "iron-log-80b1863a6a";
+const CACHE = "iron-log-ec9ca6793a";
 const SHELL = ["./","./index.html","./app.js","./app.css","./manifest.json","./favicon.ico","./icon-180.png","./icon-192.png","./icon-512.png","./icon-512-maskable.png"];
 
 self.addEventListener("install", (event) => {

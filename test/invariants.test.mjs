@@ -13,7 +13,7 @@ import { rangeLabel, sessionsInRange } from "../src/lib/excelExport.js";
 import { shouldEnterApp } from "../src/lib/route.js";
 import { groupRestValue, handsOffWithinRound, nextUndone, supersetGroupOf } from "../src/lib/supersets.js";
 import { monthlyTrend, trendLabel, MIN_TREND_DAYS } from "../src/lib/trend.js";
-import { DROP_REST_SECONDS, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, restForExercise, setRestOverride, suggestedDropWeight, workingWeightOf } from "../src/lib/restPlan.js";
+import { DROP_REST_SECONDS, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, restForExercise, setRestOverride, suggestedDropWeight, suggestedWarmupWeight, warmupWeight, workingWeightOf } from "../src/lib/restPlan.js";
 
 /* Every test here corresponds to an invariant in PROJECT_OVERVIEW.md §8, and every
    invariant there was a real bug that shipped and got reported. The point of the file is
@@ -698,4 +698,20 @@ test("rest values are clamped to something a timer can use", () => {
   assert.equal(clampRest(0), 0);
   assert.equal(clampRest("abc"), 0);
   assert.equal(clampRest(90.4), 90);
+});
+
+test("the warmup set is half the working weight, rounded to something loadable", () => {
+  assert.equal(warmupWeight(135), 65);  // 67.5 down to 65
+  assert.equal(warmupWeight(100), 50);
+  assert.equal(warmupWeight(0), 0);
+  for (const w of [135, 95, 225, 45, 8]) {
+    assert.ok(warmupWeight(w) <= w * 0.5 + 1e-9, `${w} -> ${warmupWeight(w)} is heavier than half`);
+  }
+});
+
+test("the warmup suggestion comes from the same history as the drop", () => {
+  const prev = [{ weight: 135 }, { weight: 135 }, { weight: 90 }];
+  assert.equal(suggestedWarmupWeight(prev), 65);
+  assert.equal(suggestedDropWeight(prev), 90);
+  assert.equal(suggestedWarmupWeight([]), 0, "no history, no suggestion");
 });

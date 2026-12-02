@@ -13,7 +13,11 @@ import { normalizeLiftName } from "./muscleMapping";
 
 export const WARMUP_FACTOR = 0.5;      // first set rests half as long
 export const DROP_REST_SECONDS = 20;   // the 15-30s handoff into the drop set
-export const DROP_WEIGHT_FACTOR = 0.7; // drop set is at least 30% lighter
+export const DROP_WEIGHT_FACTOR = 0.7;   // drop set is at least 30% lighter
+/* Published warm-up ramps run 40/50/60 (5/3/1) or 40/60/80 (Hevy's default) of the
+   working weight. With a single warm-up set the bottom of a ramp is too light to
+   prepare you for the top, so take the middle: half. */
+export const WARMUP_WEIGHT_FACTOR = 0.5;
 export const MIN_REST = 5;
 export const MAX_REST = 600;
 export const REST_STEP = 15;
@@ -40,14 +44,17 @@ export function restAfterSet(baseRest, setIdx, setCount) {
 export function isWarmupSet(setIdx, setCount) { return (Number(setCount) || 0) >= 3 && Number(setIdx) === 0; }
 export function isDropSet(setIdx, setCount) { const n = Number(setCount) || 0; return n >= 2 && Number(setIdx) === n - 1; }
 
-// Round down, so the drop is always at least 30%, never 29.4%.
-export function dropSetWeight(weight) {
+// Round down to something loadable, so the cut is always at least what we promise.
+function lighterBy(weight, factor) {
   const w = Number(weight) || 0;
   if (w <= 0) return 0;
-  const target = w * DROP_WEIGHT_FACTOR;
+  const target = w * factor;
   if (target < 5) return Math.round(target * 2) / 2; // light enough that 5lb steps would gut it
   return Math.floor(target / 5) * 5;
 }
+
+export function dropSetWeight(weight) { return lighterBy(weight, DROP_WEIGHT_FACTOR); }
+export function warmupWeight(weight) { return lighterBy(weight, WARMUP_WEIGHT_FACTOR); }
 
 // The weight to drop from. The heaviest set of a session is the working weight:
 // taking the max already steps over that session's own (lighter) drop set.
@@ -56,8 +63,9 @@ export function workingWeightOf(sets) {
   return w.length ? Math.max(...w) : 0;
 }
 
-// What to prefill the drop set with, given the last session's sets for this lift.
+// What to suggest, given the last session's sets for this lift.
 export function suggestedDropWeight(prevSets) { return dropSetWeight(workingWeightOf(prevSets)); }
+export function suggestedWarmupWeight(prevSets) { return warmupWeight(workingWeightOf(prevSets)); }
 
 /* ── per-exercise rest the user has chosen, by lift name ─────────────── */
 

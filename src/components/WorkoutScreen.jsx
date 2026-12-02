@@ -8,7 +8,7 @@ import { Ring } from "./atoms";
 import { ACCENT, C, CARD_SHADOW } from "../lib/constants";
 import { computeSupersetGroups, firstUndoneIn, groupRestValue, handsOffWithinRound, nextUndone, supersetGroupOf } from "../lib/supersets";
 import { ex } from "../lib/exerciseLibrary";
-import { MAX_REST, REST_STEP, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, suggestedDropWeight, workingWeightOf } from "../lib/restPlan";
+import { MAX_REST, REST_STEP, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, suggestedDropWeight, suggestedWarmupWeight, warmupWeight, workingWeightOf } from "../lib/restPlan";
 import { cancelRestNotification, scheduleRestNotification } from "../lib/notifications";
 import { committedAccum, fmtClock, fmtShortDate, formatSetGroups, isCardioExercise, isCardioOnlySession, lastPerformanceFor, liveTimes, relativeDays } from "../lib/sessionUtils";
 
@@ -49,7 +49,6 @@ function SetRow({ idx, set, prevSet, accent, isActive, role, suggestWeight, onCh
       <div className="flex items-center gap-2">
         <div className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 tabular-nums text-[12px] font-semibold"
           style={{ border: `1.5px solid ${isActive ? C.good : C.border2}`, color: isActive ? C.good : C.ink3 }}>{idx + 1}</div>
-        {role && <SetRoleTag role={role} />}
         <div className="flex items-center gap-1 flex-1">
           <input type="number" inputMode="decimal" placeholder={suggestWeight ? String(suggestWeight) : prevSet ? String(prevSet.weight) : "0"} value={set.weight} onChange={(e) => onChange({ ...set, weight: e.target.value })} className="w-16 rounded-xl px-2.5 py-2 text-[15px] tabular-nums outline-none" style={{ backgroundColor: C.surface, color: C.ink }} />
           <span className="text-[11px]" style={{ color: C.ink3 }}>lb</span>
@@ -67,9 +66,12 @@ function SetRow({ idx, set, prevSet, accent, isActive, role, suggestWeight, onCh
         )}
         <button onClick={onRemove} className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" aria-label="Remove set"><X size={13} style={{ color: C.ink4 }} /></button>
       </div>
-      {role === "drop" && suggestWeight > 0 && (
-        <div className="text-[10.5px] tabular-nums mt-0.5 ml-8" style={{ color: C.ink4 }}>
-          Drop to about {suggestWeight} lb — 30% off your top set
+      {role && (
+        <div className="flex items-center gap-1.5 mt-0.5 ml-8">
+          <SetRoleTag role={role} />
+          <span className="text-[10.5px]" style={{ color: C.ink4 }}>
+            {role === "warmup" ? "50% lower than previous weight" : "30% lower than previous weight"}
+          </span>
         </div>
       )}
       {prevSet && (
@@ -171,7 +173,9 @@ function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAd
   const baseRest = Math.max(0, Math.round(Number(exercise.rest) || 0));
   // What to put in the drop set: 30% off today's heaviest set if there is one,
   // otherwise 30% off the heaviest set of the last session for this lift.
-  const dropHint = dropSetWeight(workingWeightOf(exercise.sets.filter((s) => s.done))) || suggestedDropWeight(prev && prev.sets);
+  const topToday = workingWeightOf(exercise.sets.filter((s) => s.done));
+  const dropHint = dropSetWeight(topToday) || suggestedDropWeight(prev && prev.sets);
+  const warmupHint = warmupWeight(topToday) || suggestedWarmupWeight(prev && prev.sets);
 
   return (
     <div className="overflow-hidden" style={{
@@ -267,7 +271,7 @@ function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAd
                   <SetRow key={i} idx={i} set={s} prevSet={prev?.sets?.[i] || null} accent={accent}
                     isActive={activeSetIdx === i}
                     role={isDropSet(i, setCount) ? "drop" : isWarmupSet(i, setCount) ? "warmup" : null}
-                    suggestWeight={isDropSet(i, setCount) ? dropHint : 0}
+                    suggestWeight={isDropSet(i, setCount) ? dropHint : isWarmupSet(i, setCount) ? warmupHint : 0}
                     onChange={(ns) => onLogSet(exercise.exId, i, ns, false)}
                     onStart={() => onStartSet(exercise.exId, i)}
                     onEnd={() => onEndSet(exercise.exId, i)}
