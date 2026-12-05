@@ -12,6 +12,7 @@ import { MAX_REST, REST_STEP, clampRest, dropSetWeight, isDropSet, isWarmupSet, 
 import { cancelRestNotification, scheduleRestNotification } from "../lib/notifications";
 import { altsFor } from "../lib/substitutions";
 import { committedAccum, fmtClock, fmtShortDate, formatSetGroups, isCardioExercise, isCardioOnlySession, lastPerformanceFor, liveTimes, relativeDays } from "../lib/sessionUtils";
+import { muscleForLift } from "../lib/muscleMapping";
 
 // Warmup and drop sets are the two rows that do not behave like the rest.
 function SetRoleTag({ role }) {
@@ -175,7 +176,9 @@ function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAd
   const subs = exercise.subs || [];
   const subChoices = useMemo(() => {
     const chosen = new Set([exercise.best, ...subs].map((n) => n.toLowerCase()));
-    const musc = exercise.muscle || exercise.section;
+    // exercise.muscle/section may be a display slot label ("Primary Chest Press") rather
+    // than a real muscle group on a built-in day — muscleForLift resolves the real one.
+    const musc = muscleForLift(exercise.best) || exercise.muscle || exercise.section;
     const pool = mergeLibrary(customExercises || []).filter((e) => e.muscle === musc && !chosen.has(e.name.toLowerCase()));
     const q = subQuery.trim().toLowerCase();
     return (q ? pool.filter((e) => e.name.toLowerCase().includes(q)) : pool).slice(0, 20);
