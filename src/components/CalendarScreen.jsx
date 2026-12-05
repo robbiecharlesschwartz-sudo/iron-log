@@ -57,7 +57,7 @@ export function CalendarScreen({ sessions, onOpenDay }) {
           );
         })}
       </div>
-      <div className="flex items-center justify-center gap-4 mt-6 flex-wrap">{[["Push", C.push], ["Pull", C.pull], ["Legs", C.legs], ["Cardio", C.cardio]].map(([l, col]) => <div key={l} className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: col }} /><span className="text-[11.5px]" style={{ color: C.ink2 }}>{l}</span></div>)}</div>
+      <div className="flex items-center justify-center gap-4 mt-6 flex-wrap">{[["Push", C.push], ["Pull", C.pull], ["Legs", C.legs], ["Upper", C.upper], ["Lower", C.lower], ["Cardio", C.cardio]].map(([l, col]) => <div key={l} className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: col }} /><span className="text-[11.5px]" style={{ color: C.ink2 }}>{l}</span></div>)}</div>
     </div>
   );
 }
