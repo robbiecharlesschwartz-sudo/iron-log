@@ -5,6 +5,7 @@ import { ACCENT, C } from "../lib/constants";
 import { EQUIPMENT_FILTERS, MUSCLE_ORDER, autoMuscleForDay, ex, mergeLibrary } from "../lib/exerciseLibrary";
 import { estDurationMin } from "../lib/insights";
 import { dayAccentColor, relativeDays } from "../lib/sessionUtils";
+import { muscleForLift } from "../lib/muscleMapping";
 import { makeId } from "../lib/id";
 import { favoriteSet, favoritesFirst } from "../lib/favorites";
 import { withAutoSubs } from "../lib/substitutions";
@@ -18,7 +19,9 @@ function DaySubsEditor({ exercise, customExercises, onUpdate, onReset }) {
   const subs = exercise.subs || [];
   const subChoices = useMemo(() => {
     const chosen = new Set([exercise.best, ...subs].map((n) => n.toLowerCase()));
-    const musc = exercise.muscle || exercise.section;
+    // exercise.muscle/section may be a display slot label ("Primary Chest Press") rather
+    // than a real muscle group on a built-in day — muscleForLift resolves the real one.
+    const musc = muscleForLift(exercise.best) || exercise.muscle || exercise.section;
     const pool = mergeLibrary(customExercises || []).filter((ex2) => ex2.muscle === musc && !chosen.has(ex2.name.toLowerCase()));
     const q = subQuery.trim().toLowerCase();
     return (q ? pool.filter((ex2) => ex2.name.toLowerCase().includes(q)) : pool).slice(0, 20);
