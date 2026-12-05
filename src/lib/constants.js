@@ -22,10 +22,12 @@ export const C = {
   pull: "#3B7DE0",
   legs: "#1E9E63",
   cardio: "#E23B3B",
+  upper: "#D6336C",
+  lower: "#0C8599",
 };
 
 
-export const ACCENT = { PUSH: C.push, PULL: C.pull, LEGS: C.legs, CUSTOM: C.accent, CARDIO: C.cardio };
+export const ACCENT = { PUSH: C.push, PULL: C.pull, LEGS: C.legs, UPPER: C.upper, LOWER: C.lower, CUSTOM: C.accent, CARDIO: C.cardio };
 
 
 
