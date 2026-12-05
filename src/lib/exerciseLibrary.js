@@ -1,9 +1,10 @@
 import { Dumbbell, Pause } from "lucide-react";
 import { C } from "./constants";
 import { makeId } from "./id";
+import { altsFor, LIBRARY_ADDITIONS, withAutoSubs } from "./substitutions";
 
 export function makeTemplateDay(id, tag, title, subtitle, exercises) {
-  return { id, tag, title, subtitle, custom: true, exercises: exercises.map((e, i) => ({ id: `${id}-ex-${i}`, section: e[0], best: e[1], subs: [], setsLabel: String(e[2]), repsLabel: e[3], rest: e[4], prefill: e[2] })) };
+  return { id, tag, title, subtitle, custom: true, exercises: exercises.map((e, i) => withAutoSubs({ id: `${id}-ex-${i}`, section: e[0], best: e[1], subs: [], setsLabel: String(e[2]), repsLabel: e[3], rest: e[4], prefill: e[2] })) };
 }
 
 
@@ -390,6 +391,9 @@ export const EXERCISE_LIBRARY_RAW = [
   lx("L-Sit", "Core", "Bodyweight", 60),
   lx("Farmer's Carry", "Core", "Dumbbell", 90),
   lx("Suitcase Carry", "Core", "Dumbbell", 75),
+
+  // ── Substitute-only additions (see substitutions.js) ───────────────────
+  ...LIBRARY_ADDITIONS.map((e) => lx(e.name, e.muscle, e.equipment, e.rest)),
 ];
 
 // Collapse any accidental duplicates (same name) — first definition wins.
@@ -446,82 +450,87 @@ export const ex = (id, section, best, subs, setsLabel, repsLabel, rest, prefill)
 });
 
 
+// Subs for every built-in day are generated from the movement-pattern groups
+// (src/lib/substitutions.js), not hand-written — see §7 "Substitutes" in
+// PROJECT_OVERVIEW.md. `sf(best, muscle)` is just a short alias for that call.
+const sf = (best, muscle) => altsFor(best, { muscle });
+
 export const WORKOUT_DAYS = [
   {
     id: "push-a", tag: "PUSH", title: "Push A",
     subtitle: "Strength & Mass — Chest / Shoulders / Triceps",
     exercises: [
-      ex("push-a-1", "Primary Chest Press", "Barbell Bench Press", ["Dumbbell Bench Press", "Machine Chest Press"], "4", "5–8", 150, 4),
-      ex("push-a-2", "Secondary Chest", "Incline Dumbbell Press", ["Incline Machine Press", "Smith Incline Press"], "3–4", "8–12", 120, 4),
-      ex("push-a-3", "Shoulder Press", "Seated Dumbbell Shoulder Press", ["Machine Shoulder Press", "Barbell Overhead Press"], "3", "6–10", 120, 3),
-      ex("push-a-4", "Lateral Delts", "Cable Lateral Raise", ["Dumbbell Lateral Raise", "Machine Lateral Raise"], "3", "12–15", 75, 3),
-      ex("push-a-5", "Triceps 1", "Rope Pushdown", ["Straight Bar Pushdown", "V-Bar Pushdown"], "3", "10–15", 75, 3),
-      ex("push-a-6", "Triceps 2", "Overhead Cable Extension", ["Skull Crushers", "Dumbbell Overhead Extension"], "3", "10–12", 75, 3),
-      ex("push-a-7", "Core", "Hanging Leg Raise", ["Cable Crunch", "Weighted Plank"], "3", "10–15", 60, 3),
+      ex("push-a-1", "Primary Chest Press", "Barbell Bench Press", sf("Barbell Bench Press", "Chest"), "4", "5–8", 150, 4),
+      ex("push-a-2", "Secondary Chest", "Incline Dumbbell Press", sf("Incline Dumbbell Press", "Chest"), "3–4", "8–12", 120, 4),
+      ex("push-a-3", "Shoulder Press", "Seated Dumbbell Shoulder Press", sf("Seated Dumbbell Shoulder Press", "Shoulders"), "3", "6–10", 120, 3),
+      ex("push-a-4", "Lateral Delts", "Cable Lateral Raise", sf("Cable Lateral Raise", "Shoulders"), "3", "12–15", 75, 3),
+      ex("push-a-5", "Triceps 1", "Rope Pushdown", sf("Rope Pushdown", "Triceps"), "3", "10–15", 75, 3),
+      ex("push-a-6", "Triceps 2", "Overhead Cable Extension", sf("Overhead Cable Extension", "Triceps"), "3", "10–12", 75, 3),
+      ex("push-a-7", "Core", "Hanging Leg Raise", sf("Hanging Leg Raise", "Core"), "3", "10–15", 60, 3),
     ],
   },
   {
     id: "pull-a", tag: "PULL", title: "Pull A",
     subtitle: "Back Thickness & Biceps",
     exercises: [
-      ex("pull-a-1", "Primary Vertical Pull", "Weighted Pull-Ups", ["Lat Pulldown", "Assisted Pull-Ups"], "4", "5–8", 150, 4),
-      ex("pull-a-2", "Primary Horizontal Pull", "T-Bar Row", ["Chest-Supported Row", "Seated Cable Row"], "3–4", "6–10", 150, 4),
-      ex("pull-a-3", "Lat Isolation", "Straight-Arm Pulldown", ["Single-Arm Lat Pulldown", "Machine Pullover"], "3", "10–15", 75, 3),
-      ex("pull-a-4", "Rear Delts", "Face Pulls", ["Reverse Pec Deck", "Rear Delt Cable Fly"], "3", "12–15", 75, 3),
-      ex("pull-a-5", "Biceps 1", "Incline Dumbbell Curl", ["Drag Curl", "EZ-Bar Curl"], "3", "8–12", 75, 3),
-      ex("pull-a-6", "Biceps 2", "Hammer Curl", ["Cross-Body DB Curl", "Rope Hammer Curl"], "3", "10–12", 75, 3),
-      ex("pull-a-7", "Core", "Cable Crunch", ["Hanging Leg Raise", "Weighted Plank"], "3", "12–15", 60, 3),
+      ex("pull-a-1", "Primary Vertical Pull", "Weighted Pull-Ups", sf("Weighted Pull-Ups", "Back"), "4", "5–8", 150, 4),
+      ex("pull-a-2", "Primary Horizontal Pull", "T-Bar Row", sf("T-Bar Row", "Back"), "3–4", "6–10", 150, 4),
+      ex("pull-a-3", "Lat Isolation", "Straight-Arm Pulldown", sf("Straight-Arm Pulldown", "Back"), "3", "10–15", 75, 3),
+      ex("pull-a-4", "Rear Delts", "Face Pulls", sf("Face Pulls", "Back"), "3", "12–15", 75, 3),
+      ex("pull-a-5", "Biceps 1", "Incline Dumbbell Curl", sf("Incline Dumbbell Curl", "Biceps"), "3", "8–12", 75, 3),
+      ex("pull-a-6", "Biceps 2", "Hammer Curl", sf("Hammer Curl", "Biceps"), "3", "10–12", 75, 3),
+      ex("pull-a-7", "Core", "Cable Crunch", sf("Cable Crunch", "Core"), "3", "12–15", 60, 3),
     ],
   },
   {
     id: "legs-a", tag: "LEGS", title: "Legs A",
     subtitle: "Quad-Dominant",
     exercises: [
-      ex("legs-a-1", "Primary Quad", "Back Squat", ["Leg Press", "Hack Squat"], "4", "6–10", 150, 4),
-      ex("legs-a-2", "Quad Isolation", "Leg Extension", ["Sissy Squat", "Spanish Squat"], "3", "12–15", 75, 3),
-      ex("legs-a-3", "Hamstring Isolation", "Lying Leg Curl", ["Seated Leg Curl", "Nordic Curl"], "3", "10–15", 75, 3),
-      ex("legs-a-4", "Unilateral Quad / Glute", "Bulgarian Split Squat", ["Walking Lunges", "Step-Ups"], "3", "10–12/leg", 90, 3),
-      ex("legs-a-5", "Legs", "Standing Calf Raise", ["Leg Press Calf Raise"], "4", "10–15", 60, 4),
-      ex("legs-a-6", "Core", "Cable Crunch", ["Hanging Leg Raise", "Weighted Plank"], "3", "12–15", 60, 3),
+      ex("legs-a-1", "Primary Quad", "Back Squat", sf("Back Squat", "Legs"), "4", "6–10", 150, 4),
+      ex("legs-a-2", "Quad Isolation", "Leg Extension", sf("Leg Extension", "Legs"), "3", "12–15", 75, 3),
+      ex("legs-a-3", "Hamstring Isolation", "Lying Leg Curl", sf("Lying Leg Curl", "Legs"), "3", "10–15", 75, 3),
+      ex("legs-a-4", "Unilateral Quad / Glute", "Bulgarian Split Squat", sf("Bulgarian Split Squat", "Legs"), "3", "10–12/leg", 90, 3),
+      ex("legs-a-5", "Legs", "Standing Calf Raise", sf("Standing Calf Raise", "Legs"), "4", "10–15", 60, 4),
+      ex("legs-a-6", "Core", "Cable Crunch", sf("Cable Crunch", "Core"), "3", "12–15", 60, 3),
     ],
   },
   {
     id: "push-b", tag: "PUSH", title: "Push B",
     subtitle: "Hypertrophy / Pump — Chest / Shoulders / Triceps",
     exercises: [
-      ex("push-b-1", "Primary Upper Chest", "Incline Machine Press", ["Incline Dumbbell Press", "Smith Incline Press"], "4", "8–12", 120, 4),
-      ex("push-b-2", "Secondary Chest", "Dumbbell Bench Press", ["Machine Chest Press", "Push-Ups (weighted)"], "3", "8–12", 120, 3),
-      ex("push-b-3", "Chest Isolation", "Low-to-High Cable Fly", ["Pec Deck", "Dumbbell Fly"], "3", "12–15", 75, 3),
-      ex("push-b-4", "Lateral Delts", "Dumbbell Lateral Raise", ["Cable Lateral Raise", "Machine Lateral Raise"], "3", "12–15", 75, 3),
-      ex("push-b-5", "Shoulder Press", "Barbell Overhead Press", ["Machine Shoulder Press", "Seated Dumbbell Press"], "3", "8–12", 120, 3),
-      ex("push-b-6", "Triceps", "Straight Bar Pushdown", ["Rope Pushdown", "V-Bar Pushdown"], "3", "10–15", 75, 3),
-      ex("push-b-7", "Optional Finisher", "Cable Fly Partial Reps", ["Push-Up Burnout", "Machine Fly Partials"], "2", "15–25", 60, 2),
-      ex("push-b-8", "Core", "Weighted Plank", ["Cable Crunch", "Hanging Leg Raise"], "3", "30–45s", 60, 3),
+      ex("push-b-1", "Primary Upper Chest", "Incline Machine Press", sf("Incline Machine Press", "Chest"), "4", "8–12", 120, 4),
+      ex("push-b-2", "Secondary Chest", "Dumbbell Bench Press", sf("Dumbbell Bench Press", "Chest"), "3", "8–12", 120, 3),
+      ex("push-b-3", "Chest Isolation", "Low-to-High Cable Fly", sf("Low-to-High Cable Fly", "Chest"), "3", "12–15", 75, 3),
+      ex("push-b-4", "Lateral Delts", "Dumbbell Lateral Raise", sf("Dumbbell Lateral Raise", "Shoulders"), "3", "12–15", 75, 3),
+      ex("push-b-5", "Shoulder Press", "Barbell Overhead Press", sf("Barbell Overhead Press", "Shoulders"), "3", "8–12", 120, 3),
+      ex("push-b-6", "Triceps", "Straight Bar Pushdown", sf("Straight Bar Pushdown", "Triceps"), "3", "10–15", 75, 3),
+      ex("push-b-7", "Optional Finisher", "Cable Fly Partial Reps", sf("Cable Fly Partial Reps", "Chest"), "2", "15–25", 60, 2),
+      ex("push-b-8", "Core", "Weighted Plank", sf("Weighted Plank", "Core"), "3", "30–45s", 60, 3),
     ],
   },
   {
     id: "pull-b", tag: "PULL", title: "Pull B",
     subtitle: "Back Width & Rear Delts",
     exercises: [
-      ex("pull-b-1", "Primary Vertical Pull", "Lat Pulldown (wide grip)", ["Weighted Pull-Ups", "Assisted Pull-Ups"], "4", "8–12", 120, 4),
-      ex("pull-b-2", "Primary Horizontal Pull", "Seated Cable Row", ["T-Bar Row", "Chest-Supported Row"], "3–4", "8–12", 120, 4),
-      ex("pull-b-3", "Lat Isolation", "Single-Arm Lat Pulldown", ["Straight-Arm Pulldown", "Machine Pullover"], "3", "10–15", 75, 3),
-      ex("pull-b-4", "Rear Delts", "Reverse Pec Deck", ["Face Pulls", "Rear Delt Cable Fly"], "3", "12–15", 75, 3),
-      ex("pull-b-5", "Biceps 1", "Drag Curl", ["EZ-Bar Curl", "Incline Dumbbell Curl"], "3", "8–12", 75, 3),
-      ex("pull-b-6", "Biceps 2", "Rope Hammer Curl", ["Cross-Body DB Curl", "Hammer Curl"], "3", "10–12", 75, 3),
-      ex("pull-b-7", "Core", "Cable Crunch", ["Hanging Leg Raise", "Weighted Plank"], "3", "12–15", 60, 3),
+      ex("pull-b-1", "Primary Vertical Pull", "Lat Pulldown (wide grip)", sf("Lat Pulldown (wide grip)", "Back"), "4", "8–12", 120, 4),
+      ex("pull-b-2", "Primary Horizontal Pull", "Seated Cable Row", sf("Seated Cable Row", "Back"), "3–4", "8–12", 120, 4),
+      ex("pull-b-3", "Lat Isolation", "Single-Arm Lat Pulldown", sf("Single-Arm Lat Pulldown", "Back"), "3", "10–15", 75, 3),
+      ex("pull-b-4", "Rear Delts", "Reverse Pec Deck", sf("Reverse Pec Deck", "Back"), "3", "12–15", 75, 3),
+      ex("pull-b-5", "Biceps 1", "Drag Curl", sf("Drag Curl", "Biceps"), "3", "8–12", 75, 3),
+      ex("pull-b-6", "Biceps 2", "Rope Hammer Curl", sf("Rope Hammer Curl", "Biceps"), "3", "10–12", 75, 3),
+      ex("pull-b-7", "Core", "Cable Crunch", sf("Cable Crunch", "Core"), "3", "12–15", 60, 3),
     ],
   },
   {
     id: "legs-b", tag: "LEGS", title: "Legs B",
     subtitle: "Hamstring / Glute-Dominant",
     exercises: [
-      ex("legs-b-1", "Primary Hip Hinge", "Romanian Deadlift", ["Dumbbell RDL", "Hip Thrust"], "4", "6–10", 150, 4),
-      ex("legs-b-2", "Legs", "Hip Thrust", ["Dumbbell RDL", "Walking Lunges"], "3–4", "8–12", 120, 4),
-      ex("legs-b-3", "Hamstring Isolation", "Seated Leg Curl", ["Lying Leg Curl", "Nordic Curl"], "3", "10–15", 75, 3),
-      ex("legs-b-4", "Quad Balance", "Leg Press (high foot placement)", ["Hack Squat", "Back Squat"], "3", "10–15", 90, 3),
-      ex("legs-b-5", "Legs", "Seated Calf Raise", ["Standing Calf Raise", "Leg Press Calf Raise"], "4", "10–15", 60, 4),
-      ex("legs-b-6", "Core", "Hanging Leg Raise", ["Cable Crunch", "Weighted Plank"], "3", "10–15", 60, 3),
+      ex("legs-b-1", "Primary Hip Hinge", "Romanian Deadlift", sf("Romanian Deadlift", "Legs"), "4", "6–10", 150, 4),
+      ex("legs-b-2", "Legs", "Hip Thrust", sf("Hip Thrust", "Legs"), "3–4", "8–12", 120, 4),
+      ex("legs-b-3", "Hamstring Isolation", "Seated Leg Curl", sf("Seated Leg Curl", "Legs"), "3", "10–15", 75, 3),
+      ex("legs-b-4", "Quad Balance", "Leg Press (high foot placement)", sf("Leg Press (high foot placement)", "Legs"), "3", "10–15", 90, 3),
+      ex("legs-b-5", "Legs", "Seated Calf Raise", sf("Seated Calf Raise", "Legs"), "4", "10–15", 60, 4),
+      ex("legs-b-6", "Core", "Hanging Leg Raise", sf("Hanging Leg Raise", "Core"), "3", "10–15", 60, 3),
     ],
   },
 ];

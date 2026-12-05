@@ -21,7 +21,8 @@ import { ROTATION, generateInsights, recommendNextDay, spendInsightBudget, visib
 import { normalizeLiftName } from "./lib/muscleMapping";
 import { ensureNotifyPermission } from "./lib/notifications";
 import { setRestOverride } from "./lib/restPlan";
-import { buildActiveSession, committedAccum, isCardioExercise, migrateSession, pruneSessions, repairLegacyDayIds, sessionVolume, toActiveExercise } from "./lib/sessionUtils";
+import { altsFor, withAutoSubs } from "./lib/substitutions";
+import { buildActiveSession, committedAccum, isCardioExercise, migrateSession, migrateSubsForStoredData, pruneSessions, repairLegacyDayIds, sessionVolume, toActiveExercise } from "./lib/sessionUtils";
 import { makeId } from "./lib/id";
 import { downloadBackup, mergeBackup, parseBackup } from "./lib/backup";
 
@@ -96,8 +97,17 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
         window.storage.set(CUSTOM_KEY, JSON.stringify(rCustom)).catch(() => {});
         window.storage.set(ADDS_KEY, JSON.stringify(rAdds)).catch(() => {});
       }
-      setSessions(rSess); setCustomDays(rCustom); setDayAdds(rAdds); setProfile(prof); setPlanInitialized(planInit); setCustomExercises(customEx); setLandmarkOverrides(landmarks); setSideDays(loadedSideDays); setDismissedInsights(dismissed); setFavorites(favs); setInsightBudget(budget); setHasLocalData(rSess.length > 0);
-      try { const r = await window.storage.get(ACTIVE_KEY); setActive(r ? JSON.parse(r.value) : null); } catch {}
+      let loadedActive = null;
+      try { const r = await window.storage.get(ACTIVE_KEY); loadedActive = r ? JSON.parse(r.value) : null; } catch {}
+      const subsMigrated = migrateSubsForStoredData(rCustom, rAdds, loadedSideDays, loadedActive);
+      if (subsMigrated.changed) {
+        window.storage.set(CUSTOM_KEY, JSON.stringify(subsMigrated.customDays)).catch(() => {});
+        window.storage.set(ADDS_KEY, JSON.stringify(subsMigrated.dayAdds)).catch(() => {});
+        window.storage.set(SIDE_DAYS_KEY, JSON.stringify(subsMigrated.sideDays)).catch(() => {});
+        if (subsMigrated.active) window.storage.set(ACTIVE_KEY, JSON.stringify(subsMigrated.active)).catch(() => {});
+      }
+      setSessions(rSess); setCustomDays(subsMigrated.customDays); setDayAdds(subsMigrated.dayAdds); setProfile(prof); setPlanInitialized(planInit); setCustomExercises(customEx); setLandmarkOverrides(landmarks); setSideDays(subsMigrated.sideDays); setDismissedInsights(dismissed); setFavorites(favs); setInsightBudget(budget); setHasLocalData(rSess.length > 0);
+      setActive(subsMigrated.active);
       if (FB_ENABLED) { try { await window.storage.get(ONBOARD_KEY); } catch { setShowAuth(true); } }
       setReady(true);
     })();
@@ -123,7 +133,13 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
           window.storage.set(CUSTOM_KEY, JSON.stringify(rCustom)).catch(() => {});
           window.storage.set(ADDS_KEY, JSON.stringify(rAdds)).catch(() => {});
         }
-        setSessions(rSess); setCustomDays(rCustom); setDayAdds(rAdds); setProfile(prof); setPlanInitialized(planInit); setCustomExercises(customEx); setLandmarkOverrides(landmarks); setSideDays(loadedSideDays); setDismissedInsights(dismissed); setFavorites(favs); setInsightBudget(budget);
+        const subsMigrated = migrateSubsForStoredData(rCustom, rAdds, loadedSideDays, null);
+        if (subsMigrated.changed) {
+          window.storage.set(CUSTOM_KEY, JSON.stringify(subsMigrated.customDays)).catch(() => {});
+          window.storage.set(ADDS_KEY, JSON.stringify(subsMigrated.dayAdds)).catch(() => {});
+          window.storage.set(SIDE_DAYS_KEY, JSON.stringify(subsMigrated.sideDays)).catch(() => {});
+        }
+        setSessions(rSess); setCustomDays(subsMigrated.customDays); setDayAdds(subsMigrated.dayAdds); setProfile(prof); setPlanInitialized(planInit); setCustomExercises(customEx); setLandmarkOverrides(landmarks); setSideDays(subsMigrated.sideDays); setDismissedInsights(dismissed); setFavorites(favs); setInsightBudget(budget);
         // Only clear active workout if user was actually logged in before (not initial auth resolution)
         if (prevUid) setActive(null);
         setSyncStatus("offline"); setScreen("home");
@@ -140,7 +156,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
 
       // Merge cloud data FIRST — if another device already finished setup, this device
       // needs to see that before deciding whether to show onboarding again.
-      let merged = { custom: local.custom, sess: local.sess, prof: local.prof, planInit: local.planInit, adds: local.adds };
+      let merged = { custom: local.custom, sess: local.sess, prof: local.prof, planInit: local.planInit, adds: local.adds, sideDays: local.sideDays || [] };
       try {
         const [cloudSessions, cloudCustomDays, cloudDayAdds, cloudProfile, cloudPlanInit, cloudCustomEx, cloudLandmarks, cloudSideDays, cloudDismissed, cloudFavorites] = await Promise.all([
           fbLoadSessions(u.uid), fbLoadData(u.uid, "customDays"), fbLoadData(u.uid, "dayAdds"), fbLoadData(u.uid, "profile"), fbLoadData(u.uid, "planInitialized"), fbLoadData(u.uid, "customExercises"), fbLoadData(u.uid, "landmarks"), fbLoadData(u.uid, "sideDays"), fbLoadData(u.uid, "dismissedInsights"), fbLoadData(u.uid, "favorites")
@@ -167,7 +183,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
         else if (local.customEx && local.customEx.length) { pushResults.push(await fbSaveData(u.uid, "customExercises", local.customEx)); }
         if (cloudLandmarks && Object.keys(cloudLandmarks).length) { setLandmarkOverrides(cloudLandmarks); window.storage.set(keyFor(LANDMARKS_KEY, u), JSON.stringify(cloudLandmarks)).catch(() => {}); }
         else if (local.landmarks && Object.keys(local.landmarks).length) { pushResults.push(await fbSaveData(u.uid, "landmarks", local.landmarks)); }
-        if (cloudSideDays && cloudSideDays.length) { setSideDays(cloudSideDays); window.storage.set(keyFor(SIDE_DAYS_KEY, u), JSON.stringify(cloudSideDays)).catch(() => {}); }
+        if (cloudSideDays && cloudSideDays.length) { setSideDays(cloudSideDays); window.storage.set(keyFor(SIDE_DAYS_KEY, u), JSON.stringify(cloudSideDays)).catch(() => {}); merged.sideDays = cloudSideDays; }
         else if (local.sideDays && local.sideDays.length) { pushResults.push(await fbSaveData(u.uid, "sideDays", local.sideDays)); }
         // Cloud wins when it holds anything, otherwise this device seeds it — the same rule
         // as custom exercises. A union would be wrong here: un-starring on this device would
@@ -201,6 +217,19 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
         Promise.all(changedSessions.map((s) => fbSaveSession(u.uid, s))).catch(() => {});
         fbSaveData(u.uid, "customDays", repaired.customDays).catch(() => {});
         fbSaveData(u.uid, "dayAdds", repaired.dayAdds).catch(() => {});
+      }
+
+      // Top substitute lists up on any exercise stored before auto-subs existed.
+      const subsMigrated = migrateSubsForStoredData(merged.custom, merged.adds, merged.sideDays, null);
+      if (subsMigrated.changed) {
+        merged.custom = subsMigrated.customDays; merged.adds = subsMigrated.dayAdds; merged.sideDays = subsMigrated.sideDays;
+        setCustomDays(subsMigrated.customDays); setDayAdds(subsMigrated.dayAdds); setSideDays(subsMigrated.sideDays);
+        window.storage.set(keyFor(CUSTOM_KEY, u), JSON.stringify(subsMigrated.customDays)).catch(() => {});
+        window.storage.set(keyFor(ADDS_KEY, u), JSON.stringify(subsMigrated.dayAdds)).catch(() => {});
+        window.storage.set(keyFor(SIDE_DAYS_KEY, u), JSON.stringify(subsMigrated.sideDays)).catch(() => {});
+        fbSaveData(u.uid, "customDays", subsMigrated.customDays).catch(() => {});
+        fbSaveData(u.uid, "dayAdds", subsMigrated.dayAdds).catch(() => {});
+        fbSaveData(u.uid, "sideDays", subsMigrated.sideDays).catch(() => {});
       }
 
       // "Established" = real evidence this account has actually been used before
@@ -554,7 +583,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
       const cardio = le.kind === "cardio" || le.muscle === "Cardio" || le.equipment === "Cardio";
       const exObj = { id: `add-${makeId()}`, section: le.muscle, best: le.name, subs: [], kind: cardio ? "cardio" : "lifting", muscle: le.muscle, setsLabel: cardio ? "—" : "3", repsLabel: cardio ? "timed" : "8–12", rest: le.rest || 90, prefill: cardio ? 0 : 3, linkedToNext: linked };
       if (le.isCustom) handleNewCustomExercise({ name: le.name, muscle: le.muscle, equipment: le.equipment || "Other", rest: le.rest || 90, kind: cardio ? "cardio" : "lifting" });
-      return exObj;
+      return withAutoSubs(exObj);
     };
     const added = libEx2 ? [build(libEx, true), build(libEx2, false)] : [build(libEx, false)];
     // Adding mid-workout only touches the live session. Whether it sticks to the day is
@@ -598,6 +627,18 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
     [arr[idx], arr[swap]] = [arr[swap], arr[idx]];
     commitDayExercises(dayId, clearDayLinks(arr));
   }
+  // Editing subs in Day Preview bakes the day custom the same way reordering does
+  // (commitDayExercises) — an edit here is an edit of the day itself, not the session.
+  function handleUpdateExercisePreviewSubs(dayId, exId, newSubs) {
+    const day = allDaysById[dayId];
+    if (!day) return;
+    commitDayExercises(dayId, day.exercises.map((e) => e.id === exId ? { ...e, subs: newSubs, subsEdited: true } : e));
+  }
+  function handleResetExercisePreviewSubs(dayId, exId) {
+    const day = allDaysById[dayId];
+    if (!day) return;
+    commitDayExercises(dayId, day.exercises.map((e) => e.id === exId ? { ...e, subs: altsFor(e.best, { muscle: e.muscle || e.section }), subsEdited: false } : e));
+  }
   function handleRemoveExercisePreview(dayId, exId, isAdded) {
     if (isAdded) { handleRemoveAdded(dayId, exId); return; }
     const day = allDaysById[dayId];
@@ -616,6 +657,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
       section: e.section || "",
       best: e.best || e.selectedLift,
       subs: e.subs || [],
+      subsEdited: !!e.subsEdited,
       kind: e.kind || (cardio ? "cardio" : "lifting"),
       muscle: e.muscle || e.section || "",
       setsLabel: e.setsLabel,
@@ -631,7 +673,9 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
     if (dayExercises.length !== sessionExercises.length) return true;
     return sessionExercises.some((e, i) => {
       const d = dayExercises[i];
-      return !d || d.id !== e.exId || !!d.linkedToNext !== !!e.linkedToNext || (d.prefill || 0) !== (isCardioExercise(e) ? 0 : (e.sets || []).length);
+      if (!d) return true;
+      const subsDiffer = !!d.subsEdited !== !!e.subsEdited || (d.subs || []).join("|") !== (e.subs || []).join("|");
+      return d.id !== e.exId || !!d.linkedToNext !== !!e.linkedToNext || (d.prefill || 0) !== (isCardioExercise(e) ? 0 : (e.sets || []).length) || subsDiffer;
     });
   }
   function saveExerciseListToDay(session) {
@@ -687,7 +731,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
       exercises: record.exercises.map((e) => {
         const isCardio = !!e.cardio || e.kind === "cardio" || e.muscle === "Cardio" || e.section === "Cardio";
         const srcSets = Array.isArray(e.sets) ? e.sets : [];
-        return {
+        return withAutoSubs({
           exId: e.exId || makeId(),
           section: e.muscle || e.section || "",
           selectedLift: e.selectedLift || e.best || "Exercise",
@@ -700,7 +744,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
           repsLabel: isCardio ? "timed" : "8-12",
           rest: 90,
           sets: isCardio ? [] : srcSets.map((s) => ({ weight: String(s.weight ?? ""), reps: String(s.reps ?? ""), done: true, lift: s.lift || e.selectedLift })),
-        };
+        });
       }),
     };
     setSessions((prev) => { const next = prev.filter((s) => s.id !== record.id); saveSessions(next, []); return next; });
@@ -821,7 +865,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
         {screen === "home" && <HomeScreen sessions={sessions} activeSession={active} days={allDays} onSelectDay={handleSelectDay} onResume={handleResume} onDiscard={handleDiscardActive} onNewDay={() => setScreen("newday")} onOpenCoach={() => setScreen("coach")} onOpenLibrary={() => setScreen("library")} insights={insights} onDismissInsight={handleDismissInsight} nextDay={nextDay} onDeleteDay={handleDeleteCustomDay} onDuplicateDay={handleDuplicateDay} onChangePlan={() => setScreen("changeplan")} />}
         {screen === "library" && <LibraryScreen sessions={sessions} customExercises={customExercises} onBack={() => setScreen("home")} onNewCustomExercise={handleNewCustomExercise} favorites={favorites} onToggleFavorite={handleToggleFavorite} />}
         {screen === "changeplan" && <ChangePlanScreen currentDayCount={allDays.length} onSelect={handleChangePlan} onBack={() => setScreen("home")} />}
-        {screen === "daypreview" && liveSelectedDay && <DayPreviewScreen day={liveSelectedDay} sessions={sessions} activeSession={active} onStart={handleStartDay} onResume={handleResume} onBack={() => setScreen("home")} onAddExercise={handleAddExercise} onRemoveAdded={handleRemoveAdded} onDeleteCustomDay={handleDeleteCustomDay} onReorderExercise={handleReorderExercise} onRemoveExercise={handleRemoveExercisePreview} />}
+        {screen === "daypreview" && liveSelectedDay && <DayPreviewScreen day={liveSelectedDay} sessions={sessions} activeSession={active} onStart={handleStartDay} onResume={handleResume} onBack={() => setScreen("home")} onAddExercise={handleAddExercise} onRemoveAdded={handleRemoveAdded} onDeleteCustomDay={handleDeleteCustomDay} onReorderExercise={handleReorderExercise} onRemoveExercise={handleRemoveExercisePreview} onUpdateExerciseSubs={handleUpdateExercisePreviewSubs} onResetExerciseSubs={handleResetExercisePreviewSubs} customExercises={customExercises} />}
         {screen === "addexercise" && liveAddTargetDay && <AddExerciseScreen day={liveAddTargetDay} onAdd={handleConfirmAdd} onBack={() => setScreen(addReturnTo)} customExercises={customExercises} favorites={favorites} onToggleFavorite={handleToggleFavorite} />}
         {screen === "calendar" && <CalendarScreen sessions={sessions} onOpenDay={openCalendarDay} />}
         {screen === "daydetail" && calendarDay && <DayDetailScreen daySessions={calendarDay.daySessions} date={calendarDay.date} onBack={() => setScreen("calendar")} />}
@@ -830,7 +874,7 @@ export default function IronLog({ authIntent = null, onAuthIntentUsed }) {
         {screen === "editsession" && editingSession && <EditSessionScreen session={editingSession} onSave={handleSaveEditedSession} onBack={() => { setEditingSession(null); setScreen("history"); }} onDelete={(id) => { handleDeleteSessions([id]); setEditingSession(null); setScreen("history"); }} />}
         {screen === "profile" && <ProfileScreen sessions={sessions} customDays={customDays} dayAdds={dayAdds} user={auth.user} auth={auth} syncStatus={syncStatus} syncError={syncError} lastSyncedAt={lastSyncedAt} onForceSync={handleForceSync} profileName={profileName} firstName={profile.firstName} lastName={profile.lastName} onUpdateName={handleUpdateName} bodyWeight={profile.bodyWeight} onUpdateBodyWeight={handleUpdateBodyWeight} landmarkOverrides={landmarkOverrides} onUpdateLandmarks={handleUpdateLandmarks} onBackup={handleBackup} onRestore={handleRestore} />}
         {screen === "coach" && <CoachScreen insights={insights} queued={queuedInsights} onDismissInsight={handleDismissInsight} nextDay={nextDay} onBack={() => setScreen("home")} onStartNext={handleSelectDay} profileName={profileName} />}
-        {screen === "workout" && active && <WorkoutScreen active={active} setActive={setActive} sessions={sessions} persistActive={persistActive} onFinish={handleFinish} onExit={() => setScreen("home")} onAddExercise={handleAddExerciseFromWorkout} onDiscard={handleDiscardActive} onUpdateExerciseRest={handleUpdateExerciseRest} />}
+        {screen === "workout" && active && <WorkoutScreen active={active} setActive={setActive} sessions={sessions} persistActive={persistActive} onFinish={handleFinish} onExit={() => setScreen("home")} onAddExercise={handleAddExerciseFromWorkout} onDiscard={handleDiscardActive} onUpdateExerciseRest={handleUpdateExerciseRest} customExercises={customExercises} />}
         {screen === "newday" && <NewDayScreen onSave={handleSaveNewDay} onSaveSide={handleSaveSideDay} onCancel={() => setScreen("home")} customExercises={customExercises} onNewCustomExercise={handleNewCustomExercise} sideDays={sideDays} onStartSideDay={handleStartSideDay} onDeleteSideDay={handleDeleteSideDay} />}
         {screen === "summary" && lastFinished && <SummaryScreen session={lastFinished} onDone={() => setScreen("home")} />}
         {showNav && <BottomNav screen={screen} setScreen={setScreen} />}

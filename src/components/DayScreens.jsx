@@ -7,8 +7,54 @@ import { estDurationMin } from "../lib/insights";
 import { dayAccentColor, relativeDays } from "../lib/sessionUtils";
 import { makeId } from "../lib/id";
 import { favoriteSet, favoritesFirst } from "../lib/favorites";
+import { withAutoSubs } from "../lib/substitutions";
 
-export function DayPreviewScreen({ day, sessions, activeSession, onStart, onResume, onBack, onAddExercise, onRemoveAdded, onDeleteCustomDay, onReorderExercise, onRemoveExercise }) {
+// Compact substitute chip editor used wherever a day's exercise list is itself being
+// edited (Day Preview's editMode). Mirrors ExerciseCard's edit UI in WorkoutScreen.jsx,
+// but saves straight through commitDayExercises instead of the live session.
+function DaySubsEditor({ exercise, customExercises, onUpdate, onReset }) {
+  const [addingSub, setAddingSub] = useState(false);
+  const [subQuery, setSubQuery] = useState("");
+  const subs = exercise.subs || [];
+  const subChoices = useMemo(() => {
+    const chosen = new Set([exercise.best, ...subs].map((n) => n.toLowerCase()));
+    const musc = exercise.muscle || exercise.section;
+    const pool = mergeLibrary(customExercises || []).filter((ex2) => ex2.muscle === musc && !chosen.has(ex2.name.toLowerCase()));
+    const q = subQuery.trim().toLowerCase();
+    return (q ? pool.filter((ex2) => ex2.name.toLowerCase().includes(q)) : pool).slice(0, 20);
+  }, [exercise.best, subs, exercise.muscle, exercise.section, customExercises, subQuery]);
+
+  return (
+    <div className="mt-1.5">
+      <div className="flex gap-1.5 mb-1.5 flex-wrap items-center">
+        {subs.map((s) => (
+          <span key={s} className="text-[11.5px] pl-2 pr-1 py-0.5 rounded-full font-medium flex items-center gap-1" style={{ backgroundColor: C.surface, color: C.ink2 }}>
+            {s}
+            <button onClick={() => onUpdate(subs.filter((x) => x !== s))} aria-label={`Remove ${s}`} className="flex items-center"><X size={11} style={{ color: C.ink3 }} /></button>
+          </span>
+        ))}
+        {subs.length < 3 && (
+          <button onClick={() => { setAddingSub((v) => !v); setSubQuery(""); }} className="text-[11.5px] px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: C.accentSoft, color: C.accent }}>+ Add</button>
+        )}
+        <button onClick={onReset} className="text-[11.5px] font-semibold" style={{ color: C.ink3 }}>Reset</button>
+      </div>
+      {addingSub && (
+        <div className="rounded-xl p-2 mb-1.5" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+          <input value={subQuery} onChange={(e) => setSubQuery(e.target.value)} placeholder="Search exercises" autoFocus
+            className="w-full rounded-lg px-2.5 py-1.5 text-[13px] outline-none mb-2" style={{ backgroundColor: C.bg, color: C.ink, border: `1px solid ${C.border2}` }} />
+          <div className="max-h-36 overflow-y-auto flex flex-col gap-0.5">
+            {subChoices.map((c) => (
+              <button key={c.name} onClick={() => { onUpdate([...subs, c.name]); setAddingSub(false); setSubQuery(""); }} className="text-left rounded-lg px-2.5 py-1.5 text-[13px]" style={{ color: C.ink }}>{c.name}</button>
+            ))}
+            {subChoices.length === 0 && <div className="text-[12px] py-1.5 text-center" style={{ color: C.ink3 }}>No matches.</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DayPreviewScreen({ day, sessions, activeSession, onStart, onResume, onBack, onAddExercise, onRemoveAdded, onDeleteCustomDay, onReorderExercise, onRemoveExercise, onUpdateExerciseSubs, onResetExerciseSubs, customExercises }) {
   const accent = dayAccentColor(day);
   const lastDone = sessions.find((s) => s.dayId === day.id);
   // A session already running for THIS day turns the primary action into "resume" —
@@ -70,7 +116,13 @@ export function DayPreviewScreen({ day, sessions, activeSession, onStart, onResu
               )}
               {e.section && <div className="text-[10px] uppercase tracking-wide font-semibold mb-0.5" style={{ color: C.ink3 }}>{e.section}</div>}
               <div className="text-[14px] font-semibold" style={{ color: C.ink }}>{e.best}</div>
-              {e.subs.length > 0 && <div className="text-[12px] mt-0.5" style={{ color: C.ink3 }}>or {e.subs.join(" / ")}</div>}
+              {editMode ? (
+                <DaySubsEditor exercise={e} customExercises={customExercises}
+                  onUpdate={(subs) => onUpdateExerciseSubs(day.id, e.id, subs)}
+                  onReset={() => onResetExerciseSubs(day.id, e.id)} />
+              ) : (
+                e.subs.length > 0 && <div className="text-[12px] mt-0.5" style={{ color: C.ink3 }}>or {e.subs.join(" / ")}</div>
+              )}
               <div className="text-[12px] tabular-nums mt-1" style={{ color: C.ink2 }}>{e.setsLabel} × {e.repsLabel} · rest {e.rest}s</div>
             </div>
             {editMode
@@ -356,6 +408,7 @@ function SideDayDetail({ day, onBack, onStart, onDelete }) {
           <div key={e.id} className="rounded-2xl p-3.5" style={{ backgroundColor: C.bg, border: `1px solid ${C.border}` }}>
             {e.section && <div className="text-[10px] uppercase tracking-wide font-semibold mb-0.5" style={{ color: C.ink3 }}>{e.section}</div>}
             <div className="text-[14px] font-semibold" style={{ color: C.ink }}>{e.best}</div>
+            {(e.subs || []).length > 0 && <div className="text-[12px] mt-0.5" style={{ color: C.ink3 }}>or {e.subs.join(" / ")}</div>}
             <div className="text-[12px] tabular-nums mt-1" style={{ color: C.ink2 }}>{e.setsLabel} × {e.repsLabel} · rest {e.rest}s</div>
           </div>
         ))}
@@ -505,7 +558,7 @@ export function NewDayScreen({ onSave, onSaveSide, onCancel, customExercises, on
   function handleSave() {
     const exercises = rows.filter((r) => r.name.trim()).map((r, i) => {
       const cardio = r.kind === "cardio" || r.section === "Cardio";
-      return { id: `custom-ex-${makeId()}-${i}`, section: r.section.trim(), best: r.name.trim(), subs: [], kind: cardio ? "cardio" : "lifting", muscle: r.section.trim(), setsLabel: cardio ? "—" : String(r.setsCount || "3"), repsLabel: cardio ? "timed" : (r.repsLabel.trim() || "8-12"), rest: Number(r.rest) || 90, prefill: cardio ? 0 : Math.max(1, Number(r.setsCount) || 3), linkedToNext: !!r.linkedToNext };
+      return withAutoSubs({ id: `custom-ex-${makeId()}-${i}`, section: r.section.trim(), best: r.name.trim(), subs: [], kind: cardio ? "cardio" : "lifting", muscle: r.section.trim(), setsLabel: cardio ? "—" : String(r.setsCount || "3"), repsLabel: cardio ? "timed" : (r.repsLabel.trim() || "8-12"), rest: Number(r.rest) || 90, prefill: cardio ? 0 : Math.max(1, Number(r.setsCount) || 3), linkedToNext: !!r.linkedToNext });
     });
     const day = { id: `custom-${makeId()}`, tag, title: title.trim(), subtitle: subtitle.trim() || `${exercises.length} exercises`, custom: true, exercises };
     if (destination === "side") onSaveSide(day); else onSave(day);
