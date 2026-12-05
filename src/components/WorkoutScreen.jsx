@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Activity, ArrowLeft, Check, ChevronDown, Clock, History, Link2, Pause, Play, Plus, Save, SkipForward, Trash2, TrendingDown, TrendingUp, User, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Activity, ArrowLeft, Check, ChevronDown, Clock, History, Link2, Pause, Pencil, Play, Plus, Save, SkipForward, Trash2, TrendingDown, TrendingUp, User, X } from "lucide-react";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -7,9 +7,10 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { Ring } from "./atoms";
 import { ACCENT, C, CARD_SHADOW } from "../lib/constants";
 import { computeSupersetGroups, firstUndoneIn, groupRestValue, handsOffWithinRound, nextUndone, supersetGroupOf } from "../lib/supersets";
-import { ex } from "../lib/exerciseLibrary";
+import { ex, mergeLibrary } from "../lib/exerciseLibrary";
 import { MAX_REST, REST_STEP, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, suggestedDropWeight, suggestedWarmupWeight, warmupWeight, workingWeightOf } from "../lib/restPlan";
 import { cancelRestNotification, scheduleRestNotification } from "../lib/notifications";
+import { altsFor } from "../lib/substitutions";
 import { committedAccum, fmtClock, fmtShortDate, formatSetGroups, isCardioExercise, isCardioOnlySession, lastPerformanceFor, liveTimes, relativeDays } from "../lib/sessionUtils";
 
 // Warmup and drop sets are the two rows that do not behave like the rest.
@@ -162,12 +163,28 @@ function CardioTimer({ exercise }) {
 }
 
 
-function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAddSet, onRemoveSet, onSelectLift, onDeleteExercise, onUpdateNotes, onSetRest, dragHandleProps, linkedToNext, linkedFromPrev, activeSetIdx, onStartSet, onEndSet, inSuperset }) {
+function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAddSet, onRemoveSet, onSelectLift, onDeleteExercise, onUpdateNotes, onSetRest, onUpdateSubs, onResetSubs, customExercises, dragHandleProps, linkedToNext, linkedFromPrev, activeSetIdx, onStartSet, onEndSet, inSuperset }) {
   const cardio = isCardioExercise(exercise);
   const doneCount = exercise.sets.filter((s) => s.done).length;
   const allDone = cardio ? !!exercise.cardioDone : (doneCount === exercise.sets.length && exercise.sets.length > 0);
   const liftOptions = [exercise.best, ...(exercise.subs || [])];
   const [notesOpen, setNotesOpen] = useState(false);
+  const [subsEditing, setSubsEditing] = useState(false);
+  const [addingSub, setAddingSub] = useState(false);
+  const [subQuery, setSubQuery] = useState("");
+  const subs = exercise.subs || [];
+  const subChoices = useMemo(() => {
+    const chosen = new Set([exercise.best, ...subs].map((n) => n.toLowerCase()));
+    const musc = exercise.muscle || exercise.section;
+    const pool = mergeLibrary(customExercises || []).filter((e) => e.muscle === musc && !chosen.has(e.name.toLowerCase()));
+    const q = subQuery.trim().toLowerCase();
+    return (q ? pool.filter((e) => e.name.toLowerCase().includes(q)) : pool).slice(0, 20);
+  }, [exercise.best, subs, exercise.muscle, exercise.section, customExercises, subQuery]);
+  function addSub(name) {
+    onUpdateSubs([...subs, name]);
+    setAddingSub(false); setSubQuery("");
+  }
+  function removeSub(name) { onUpdateSubs(subs.filter((s) => s !== name)); }
   const inGroup = linkedToNext || linkedFromPrev;
   const setCount = exercise.sets.length;
   const baseRest = Math.max(0, Math.round(Number(exercise.rest) || 0));
@@ -247,14 +264,46 @@ function ExerciseCard({ exercise, prev, accent, isOpen, onToggle, onLogSet, onAd
               className="w-full rounded-xl px-3 py-2.5 text-[13px] outline-none mb-3 resize-none" rows={2} style={{ backgroundColor: C.surface, color: C.ink, border: `1px solid ${C.border}` }} />
           )}
 
-          {liftOptions.length > 1 && (
-            <div className="flex gap-1.5 mb-3 flex-wrap">
+          {subsEditing ? (
+            <div className="mb-3">
+              <div className="flex gap-1.5 mb-2 flex-wrap items-center">
+                <span className="text-[12px] px-2.5 py-1 rounded-full font-medium" style={{ backgroundColor: C.ink, color: "#fff" }}>{exercise.best} · best</span>
+                {subs.map((s) => (
+                  <span key={s} className="text-[12px] pl-2.5 pr-1.5 py-1 rounded-full font-medium flex items-center gap-1" style={{ backgroundColor: C.surface, color: C.ink2 }}>
+                    {s}
+                    <button onClick={() => removeSub(s)} aria-label={`Remove ${s}`} className="flex items-center"><X size={12} style={{ color: C.ink3 }} /></button>
+                  </span>
+                ))}
+                {subs.length < 3 && (
+                  <button onClick={() => { setAddingSub((v) => !v); setSubQuery(""); }} className="text-[12px] px-2.5 py-1 rounded-full font-medium" style={{ backgroundColor: C.accentSoft, color: C.accent }}>+ Add</button>
+                )}
+              </div>
+              {addingSub && (
+                <div className="rounded-xl p-2.5 mb-2" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+                  <input value={subQuery} onChange={(e) => setSubQuery(e.target.value)} placeholder="Search exercises" autoFocus
+                    className="w-full rounded-lg px-2.5 py-1.5 text-[13px] outline-none mb-2" style={{ backgroundColor: C.bg, color: C.ink, border: `1px solid ${C.border2}` }} />
+                  <div className="max-h-40 overflow-y-auto flex flex-col gap-0.5">
+                    {subChoices.map((c) => (
+                      <button key={c.name} onClick={() => addSub(c.name)} className="text-left rounded-lg px-2.5 py-1.5 text-[13px]" style={{ color: C.ink }}>{c.name}</button>
+                    ))}
+                    {subChoices.length === 0 && <div className="text-[12px] py-1.5 text-center" style={{ color: C.ink3 }}>No matches.</div>}
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center gap-3">
+                <button onClick={() => onResetSubs()} className="text-[12px] font-semibold" style={{ color: C.ink3 }}>Reset</button>
+                <button onClick={() => { setSubsEditing(false); setAddingSub(false); }} className="text-[12px] font-semibold ml-auto px-3 py-1.5 rounded-lg" style={{ backgroundColor: C.ink, color: "#fff" }}>Done</button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex gap-1.5 mb-3 flex-wrap items-center">
               {liftOptions.map((liftName) => (
                 <button key={liftName} onClick={() => onSelectLift(liftName)} className="text-[12px] px-2.5 py-1 rounded-full font-medium"
                   style={{ backgroundColor: exercise.selectedLift === liftName ? C.ink : C.surface, color: exercise.selectedLift === liftName ? "#fff" : C.ink2 }}>
                   {liftName === exercise.best ? `${liftName} · best` : liftName}
                 </button>
               ))}
+              <button onClick={() => setSubsEditing(true)} className="text-[12px] px-2 py-1 rounded-full font-medium flex items-center gap-1" style={{ backgroundColor: C.surface, color: C.ink3 }}><Pencil size={11} /> Edit</button>
             </div>
           )}
           {prev && !cardio && (
@@ -437,7 +486,7 @@ function SortableRow({ id, isBeingDragged, children }) {
 }
 
 
-export function WorkoutScreen({ active, setActive, sessions, persistActive, onFinish, onExit, onAddExercise, onDiscard, onUpdateExerciseRest }) {
+export function WorkoutScreen({ active, setActive, sessions, persistActive, onFinish, onExit, onAddExercise, onDiscard, onUpdateExerciseRest, customExercises }) {
   const accent = isCardioOnlySession(active.exercises) ? C.cardio : (ACCENT[active.dayTag] || C.accent);
   const [openExId, setOpenExId] = useState(() => active.exercises.find((e) => (e.sets || []).some((s) => !s.done))?.exId || active.exercises[0]?.exId || null);
   const [, forceTick] = useState(0);
@@ -621,6 +670,21 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
   function handleAddSet(exId) { const next = { ...active, exercises: active.exercises.map((e) => e.exId === exId ? { ...e, sets: [...e.sets, { weight: "", reps: "", done: false }] } : e) }; setActive(next); persistActive(next); }
   function handleRemoveSet(exId, i) { const next = { ...active, exercises: active.exercises.map((e) => e.exId === exId ? { ...e, sets: e.sets.filter((_, j) => j !== i) } : e) }; setActive(next); persistActive(next); }
   function handleSelectLift(exId, lift) { const next = { ...active, exercises: active.exercises.map((e) => e.exId === exId ? { ...e, selectedLift: lift } : e) }; setActive(next); persistActive(next); }
+  // Any edit sets subsEdited so withAutoSubs never refills this list again. Dropping the
+  // currently-selected lift falls back to `best` rather than leaving selectedLift dangling
+  // on a sub that no longer exists.
+  function handleUpdateSubs(exId, newSubs) {
+    const next = { ...active, exercises: active.exercises.map((e) => {
+      if (e.exId !== exId) return e;
+      const selectedLift = (e.selectedLift === e.best || newSubs.includes(e.selectedLift)) ? e.selectedLift : e.best;
+      return { ...e, subs: newSubs, subsEdited: true, selectedLift };
+    }) };
+    setActive(next); persistActive(next);
+  }
+  function handleResetSubs(exId) {
+    const next = { ...active, exercises: active.exercises.map((e) => e.exId === exId ? { ...e, subs: altsFor(e.best, { muscle: e.muscle || e.section }), subsEdited: false } : e) };
+    setActive(next); persistActive(next);
+  }
   // Reordering and deleting work on whole superset blocks, so a linked pair drags
   // around the workout as one unit and can never be split apart by a drop landing
   // between its members. Flattening always rederives linkedToNext from each block's
@@ -804,6 +868,7 @@ export function WorkoutScreen({ active, setActive, sessions, persistActive, onFi
                   onLogSet={handleLogSet} onAddSet={handleAddSet} onRemoveSet={handleRemoveSet} onSelectLift={(l) => handleSelectLift(e.exId, l)}
                   onDeleteExercise={() => handleDeleteExercise(e.exId)}
                   onUpdateNotes={handleUpdateNotes} onSetRest={(secs) => handleSetRest(e.exId, secs)}
+                  onUpdateSubs={(subs) => handleUpdateSubs(e.exId, subs)} onResetSubs={() => handleResetSubs(e.exId)} customExercises={customExercises}
                   inSuperset={block.length > 1} dragHandleProps={handleProps}
                   linkedToNext={j < block.length - 1}
                   linkedFromPrev={j > 0}

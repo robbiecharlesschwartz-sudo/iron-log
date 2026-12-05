@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { EXERCISE_LIBRARY } from "../src/lib/exerciseLibrary.js";
+import { EXERCISE_LIBRARY, WORKOUT_DAYS, makeTemplateDay } from "../src/lib/exerciseLibrary.js";
+import { SUB_COUNT, SUB_GROUPS, altsFor, fillSubs, subKey, withAutoSubs } from "../src/lib/substitutions.js";
 import { muscleForLift, normalizeLiftName } from "../src/lib/muscleMapping.js";
 import { lastPerformanceFor } from "../src/lib/sessionUtils.js";
 import { topSetForLift, lastLiftForSlot, generateInsights, visibleInsights, spendInsightBudget, localDayKey, TIPS_PER_DAY } from "../src/lib/insights.js";
@@ -714,4 +715,85 @@ test("the warmup suggestion comes from the same history as the drop", () => {
   assert.equal(suggestedWarmupWeight(prev), 65);
   assert.equal(suggestedDropWeight(prev), 90);
   assert.equal(suggestedWarmupWeight([]), 0, "no history, no suggestion");
+});
+
+/* ── Substitutes (src/lib/substitutions.js) ──────────────────────────────────
+   §8.9 variant: auto-fill never overwrites a user-edited substitute list, and every
+   suggested substitute must be a name that actually exists in the library — a
+   suggestion pointing at nothing would be the same class of bug as an invented lift. */
+
+test("every library exercise gets exactly SUB_COUNT substitutes, none a self-reference", () => {
+  for (const e of EXERCISE_LIBRARY) {
+    const subs = altsFor(e.name, { muscle: e.muscle });
+    assert.equal(subs.length, SUB_COUNT, `${e.name} (${e.muscle}) got ${subs.length} subs, not ${SUB_COUNT}`);
+    assert.ok(!subs.includes(e.name), `${e.name} suggested itself as a substitute`);
+  }
+});
+
+test("no library exercise's substitute list contains a duplicate movement pattern", () => {
+  for (const e of EXERCISE_LIBRARY) {
+    const subs = altsFor(e.name, { muscle: e.muscle });
+    const keys = subs.map(subKey);
+    assert.equal(new Set(keys).size, keys.length, `${e.name} suggested two subs that collapse to the same subKey`);
+  }
+});
+
+test("every suggested substitute is a real, findable library exercise", () => {
+  const byName = new Set(EXERCISE_LIBRARY.map((e) => e.name));
+  for (const e of EXERCISE_LIBRARY) {
+    for (const s of altsFor(e.name, { muscle: e.muscle })) {
+      assert.ok(byName.has(s), `"${s}" was suggested as a substitute but isn't in EXERCISE_LIBRARY`);
+    }
+  }
+});
+
+test("an aliases entry is never itself offered as a substitute", () => {
+  const allAliases = new Set(SUB_GROUPS.flatMap((g) => g.aliases || []));
+  for (const e of EXERCISE_LIBRARY) {
+    for (const s of altsFor(e.name, { muscle: e.muscle })) {
+      assert.ok(!allAliases.has(s), `"${s}" is an alias (a spelling variant), not a real suggestion`);
+    }
+  }
+});
+
+test("fillSubs preserves the user's existing order and only appends", () => {
+  const filled = fillSubs("Barbell Bench Press", ["Dumbbell Bench Press"], "Chest");
+  assert.equal(filled[0], "Dumbbell Bench Press", "the user's own pick must stay first");
+  assert.equal(filled.length, SUB_COUNT);
+});
+
+test("fillSubs never pads past SUB_COUNT when the list already has enough", () => {
+  const already = ["Dumbbell Bench Press", "Machine Chest Press", "Incline Dumbbell Press"];
+  assert.deepEqual(fillSubs("Barbell Bench Press", already, "Chest"), already);
+});
+
+test("withAutoSubs never refills a user-edited list, even one emptied to zero", () => {
+  const edited = { best: "Barbell Bench Press", muscle: "Chest", subs: [], subsEdited: true };
+  assert.deepEqual(withAutoSubs(edited).subs, [], "an intentionally emptied, edited list must stay empty");
+  const untouched = { best: "Barbell Bench Press", muscle: "Chest", subs: [] };
+  assert.equal(withAutoSubs(untouched).subs.length, SUB_COUNT, "an un-edited exercise still gets topped up");
+});
+
+test("makeTemplateDay's exercises all carry exactly SUB_COUNT substitutes", () => {
+  const day = makeTemplateDay("test-day", "CUSTOM", "Test Day", "", [
+    ["Chest", "Barbell Bench Press", 3, "8-12", 90],
+    ["Legs", "Back Squat", 3, "6-10", 120],
+  ]);
+  for (const e of day.exercises) assert.equal(e.subs.length, SUB_COUNT, `${e.best} got ${e.subs.length} subs`);
+});
+
+test("every WORKOUT_DAYS exercise has exactly SUB_COUNT substitutes", () => {
+  for (const day of WORKOUT_DAYS) {
+    for (const e of day.exercises) {
+      assert.equal(e.subs.length, SUB_COUNT, `${day.id}'s ${e.best} got ${e.subs.length} subs`);
+    }
+  }
+});
+
+test("every built-in WORKOUT_DAYS id is unchanged", () => {
+  assert.deepEqual(WORKOUT_DAYS.map((d) => d.id), ["push-a", "pull-a", "legs-a", "push-b", "pull-b", "legs-b"]);
+});
+
+test("a name with muscle \"Other\" and no keyword match returns no substitutes, not a crash", () => {
+  assert.deepEqual(altsFor("Some Totally Unrecognized Movement Xyz", { muscle: "Other" }), []);
 });
