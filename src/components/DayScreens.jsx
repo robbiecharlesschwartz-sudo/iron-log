@@ -621,8 +621,8 @@ export function NewDayScreen({ onSave, onSaveSide, onCancel, customExercises, on
       </div>
       <div className="text-[11px] mb-4 -mt-2" style={{ color: C.ink4 }}>{destination === "side" ? "Saved outside your training plan — start it on demand, never in the rotation." : "Added to your Program list and joins the day rotation."}</div>
       <label className="text-[11px] uppercase tracking-wide font-bold" style={{ color: C.ink3 }}>Focus</label>
-      <div className="flex gap-1.5 mt-1 mb-4">
-        {["PUSH", "PULL", "LEGS", "CUSTOM"].map((tg) => <button key={tg} onClick={() => setTag(tg)} className="text-[12px] px-3 py-1.5 rounded-full font-semibold" style={{ backgroundColor: tag === tg ? C.ink : C.surface, color: tag === tg ? "#fff" : C.ink2 }}>{tg.charAt(0) + tg.slice(1).toLowerCase()}</button>)}
+      <div className="flex gap-1.5 mt-1 mb-4 flex-wrap">
+        {["PUSH", "PULL", "LEGS", "UPPER", "LOWER", "CUSTOM"].map((tg) => <button key={tg} onClick={() => setTag(tg)} className="text-[12px] px-3 py-1.5 rounded-full font-semibold" style={{ backgroundColor: tag === tg ? C.ink : C.surface, color: tag === tg ? "#fff" : C.ink2 }}>{tg.charAt(0) + tg.slice(1).toLowerCase()}</button>)}
       </div>
       <div className="text-[11px] uppercase tracking-wide font-bold mb-2" style={{ color: C.ink3 }}>Exercises</div>
       <div className="flex flex-col mb-3">
