@@ -40,17 +40,17 @@ export const WORKOUT_TEMPLATES = [
     id: "ul4", name: "4-Day Upper / Lower", emoji: "⚡",
     description: "Strength days + hypertrophy days — balanced and efficient",
     days: [
-      makeTemplateDay("ul-upper-a","PUSH","Upper A","Strength focus — heavy compounds",[
+      makeTemplateDay("ul-upper-a","UPPER","Upper A","Strength focus — heavy compounds",[
         ["Chest","Barbell Bench Press",4,"5",180],["Back","Barbell Row",4,"5",180],
         ["Shoulders","Overhead Press",3,"8",120],["Back","Pull-Up",3,"8",120],["Shoulders","Dumbbell Lateral Raise",3,"12",60]]),
-      makeTemplateDay("ul-lower-a","LEGS","Lower A","Strength focus — squat and hinge",[
+      makeTemplateDay("ul-lower-a","LOWER","Lower A","Strength focus — squat and hinge",[
         ["Legs","Barbell Squat",4,"5",180],["Legs","Romanian Deadlift",3,"8",120],
         ["Legs","Leg Press",3,"10",90],["Legs","Leg Curl",3,"10",75],["Legs","Calf Raise",4,"15",60]]),
-      makeTemplateDay("ul-upper-b","PULL","Upper B","Hypertrophy focus — volume work",[
+      makeTemplateDay("ul-upper-b","UPPER","Upper B","Hypertrophy focus — volume work",[
         ["Chest","Incline Dumbbell Press",4,"10-12",75],["Back","Lat Pulldown",4,"10-12",75],
         ["Chest","Cable Fly",3,"12-15",60],["Back","Seated Cable Row",3,"12",60],
         ["Biceps","Barbell Curl",3,"12",60],["Triceps","Tricep Pushdown",3,"12",60]]),
-      makeTemplateDay("ul-lower-b","LEGS","Lower B","Hypertrophy focus — higher reps",[
+      makeTemplateDay("ul-lower-b","LOWER","Lower B","Hypertrophy focus — higher reps",[
         ["Legs","Romanian Deadlift",4,"10",90],["Legs","Leg Press",4,"12-15",75],
         ["Legs","Hip Thrust",4,"12",75],["Legs","Leg Extension",3,"15",60],
         ["Legs","Leg Curl",3,"15",60],["Legs","Calf Raise",4,"20",45]])
@@ -525,4 +525,3 @@ export const WORKOUT_DAYS = [
     ],
   },
 ];
-
