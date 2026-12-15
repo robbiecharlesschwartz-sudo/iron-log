@@ -144,14 +144,15 @@ src/
 
 **Day-template exercise** (lives on a day, in `WORKOUT_DAYS` or `customDays`):
 ```js
-{ id, section, best, subs: [], kind: "lifting"|"cardio", muscle,
+{ id, section, best, subs: [], subsEdited?, kind: "lifting"|"cardio", muscle,
   setsLabel, repsLabel, rest, prefill, linkedToNext }
 ```
-`best` is the headline lift; `subs` are substitutes offered in the UI.
+`best` is the headline lift; `subs` are substitutes offered in the UI, auto-filled by
+`withAutoSubs` (see §7 "Substitutes") unless `subsEdited: true`.
 
 **Active-session exercise** (`toActiveExercise` converts template → this):
 ```js
-{ exId, section, selectedLift, best, subs, kind, muscle,
+{ exId, section, selectedLift, best, subs, subsEdited?, kind, muscle,
   setsLabel, repsLabel, rest, sets: [{weight,reps,done}], linkedToNext, notes? }
 ```
 `selectedLift` is what's actually being performed and **may differ from `best`** — this
@@ -224,9 +225,36 @@ Bottom nav: **Train · Calendar · Progress · History · Profile**.
 ## 7. Core subsystems
 
 ### Exercise library and muscle resolution
-`EXERCISE_LIBRARY` holds **203 exercises** (deduped by lowercase name; first wins), each with
-one primary `muscle` drawn from `MUSCLE_ORDER`:
-**Chest · Back · Shoulders · Biceps · Triceps · Legs · Core · Cardio · Other.**
+`EXERCISE_LIBRARY` holds **`EXERCISE_LIBRARY.length` exercises** (229 as of the substitutes
+build — deduped by lowercase name; first wins), each with one primary `muscle` drawn from
+`MUSCLE_ORDER`: **Chest · Back · Shoulders · Biceps · Triceps · Legs · Core · Cardio · Other.**
+Never hardcode this number in copy — `landingCopy.js` reads it off `EXERCISE_LIBRARY.length`.
+
+### Substitutes (`substitutions.js`)
+A zero-import module (no circular dependency with `exerciseLibrary.js`, which imports from
+it) grouping movements by pattern, not just by `muscle` — e.g. Chest splits into flat press /
+incline press / decline press-dips / fly, so a sub is always a genuine swap, never a
+different exercise that happens to share a muscle tag.
+
+- `SUB_GROUPS` — 39 groups, each `{ id, muscle, label, fallback, members, aliases? }`.
+  `aliases` are spelling variants folded into the group by `subKey()` and are never
+  themselves offered as a suggestion.
+- `altsFor(name, { muscle, count, exclude })` — the `SUB_COUNT` (3) substitutes for a name,
+  via `OVERRIDES` (hand-picked pins), then its group's `members`, then `KEYWORD_RULES`
+  (specific-before-broad) for typed/custom names, then `DEFAULT_GROUP_FOR_MUSCLE`.
+- `fillSubs(best, subs, muscle, count)` — tops a list up to `count`, preserving existing
+  order and only appending; never truncates a longer user list.
+- `withAutoSubs(exercise)` — **the single gatekeeper every exercise-creation path calls**
+  (`makeTemplateDay`, `WORKOUT_DAYS`, `handleConfirmAdd`, the custom day builder, continuing
+  a finished session, `toActiveExercise`, and the stored-data migration on load). Leaves
+  `exercise.subs` alone whenever `exercise.subsEdited === true` — even an intentionally
+  emptied list — otherwise fills it from the exercise's own group. See §8's new invariant.
+- `LIBRARY_ADDITIONS` — library entries that exist only so every suggested substitute is a
+  real, findable exercise; spread into `EXERCISE_LIBRARY_RAW`.
+- Editing lives in `ExerciseCard` (`WorkoutScreen.jsx`, live session) and the day-preview
+  chip editor (`DayScreens.jsx`, `DaySubsEditor`, saved through `commitDayExercises`) — same
+  pill visuals, an Edit/Done toggle, removable (X) pills, a "+Add" picker, and Reset
+  (`altsFor(best)`, clears `subsEdited`).
 
 These are *display/sort* categories, not the heatmap's regions. Lower body is a single
 **Legs** category, because nobody browses a library by hamstring vs glute — while the
@@ -372,8 +400,15 @@ Each of these was a real, user-reported defect. They are listed with the failure
    So it destroys a workout in progress. Day Preview hides Start and offers Resume for the live
    day, and confirms before abandoning a different day's session.
 
-9. **Bump the `CACHE` string in `sw.js` on every deploy**, and rebuild `app.js`. Otherwise
-   clients keep the old bundle.
+9. **Auto-fill never overwrites a user-edited substitute list.**
+   `withAutoSubs` tops `subs` up to `SUB_COUNT` from the exercise's movement-pattern group —
+   but only when `subsEdited` isn't `true`. Once someone has edited a lift's substitutes
+   (even down to zero, on purpose), every later pass — migration on load, continuing a
+   finished session, reopening the exercise picker — must leave that list exactly as they
+   left it, never silently refill it.
+
+10. **Bump the `CACHE` string in `sw.js` on every deploy**, and rebuild `app.js`. Otherwise
+    clients keep the old bundle.
 
 ---
 

@@ -7,11 +7,14 @@
  *   no hype       — "revolutionary", "seamless", "unlock", "supercharge" are not
  *                   words anybody uses about an app they actually like.
  *   no inventing  — no user counts, no testimonials, no accuracy figures, no named
- *                   competitors. Every number below was read off the code: 203 is
- *                   EXERCISE_LIBRARY.length, 6 is WORKOUT_TEMPLATES.length, the ten
- *                   heatmap regions are HEATMAP_REGIONS. If a claim here stops being
- *                   true of the app, the claim is the bug.
+ *                   competitors. Every number below was read off the code: the
+ *                   exercise count is EXERCISE_LIBRARY.length, 6 is
+ *                   WORKOUT_TEMPLATES.length, the ten heatmap regions are
+ *                   HEATMAP_REGIONS. If a claim here stops being true of the app,
+ *                   the claim is the bug.
  */
+
+import { EXERCISE_LIBRARY } from "./exerciseLibrary";
 
 export const APP_NAME = "Iron Log";
 
@@ -73,8 +76,8 @@ export const FEATURES = {
   cards: [
     {
       icon: "dumbbell",
-      title: "203 exercises, or your own",
-      body: "Six ready-made programs to start from, a library of 203 movements with substitutes for each, and room to add anything missing. Star the ones you use and they rise to the top.",
+      title: `${EXERCISE_LIBRARY.length} exercises, or your own`,
+      body: `Six ready-made programs to start from, a library of ${EXERCISE_LIBRARY.length} movements with substitutes for each, and room to add anything missing. Star the ones you use and they rise to the top.`,
     },
     {
       icon: "timer",

@@ -2,6 +2,7 @@ import { ACCENT, C, RETENTION_DAYS } from "./constants";
 import { makeId } from "./id";
 import { normalizeLiftName } from "./muscleMapping";
 import { restForExercise } from "./restPlan";
+import { withAutoSubs } from "./substitutions";
 
 // Collapses a legacy randomized-suffix day ID (e.g. "push-a-k2j9x1p") back to its
 // canonical built-in form ("push-a"), left over from a since-fixed bug where the
@@ -47,6 +48,58 @@ export function repairLegacyDayIds(sessions, customDays, dayAdds, knownIds) {
   }
 
   return { sessions: newSessions, customDays: newCustomDays, dayAdds: newDayAdds, changed };
+}
+
+// Runs withAutoSubs over every exercise in a day-template array, flagging whether any
+// exercise actually changed so callers only write back when something moved.
+function migrateExerciseListSubs(exercises) {
+  let changed = false;
+  const next = (exercises || []).map((e) => {
+    const filled = withAutoSubs(e);
+    if (filled === e || (filled.subs === e.subs && filled.subsEdited === e.subsEdited)) return e;
+    changed = true;
+    return filled;
+  });
+  return { exercises: next, changed };
+}
+
+// One-time migration: tops up substitute lists on exercises stored before auto-subs
+// existed (customDays, dayAdds, sideDays, and a persisted in-progress session). Only
+// touches the `subs` field via withAutoSubs — which itself respects `subsEdited: true`
+// — so a user's own edited list is never overwritten, and nothing here converts an
+// untouched built-in day into a custom one (customDays/dayAdds/sideDays already only
+// ever hold custom/added/side data, never the built-in templates themselves).
+export function migrateSubsForStoredData(customDays, dayAdds, sideDays, active) {
+  let changed = false;
+
+  const newCustomDays = (customDays || []).map((d) => {
+    const r = migrateExerciseListSubs(d.exercises);
+    if (!r.changed) return d;
+    changed = true;
+    return { ...d, exercises: r.exercises };
+  });
+
+  const newDayAdds = {};
+  for (const [dayId, list] of Object.entries(dayAdds || {})) {
+    const r = migrateExerciseListSubs(list);
+    if (r.changed) changed = true;
+    newDayAdds[dayId] = r.exercises;
+  }
+
+  const newSideDays = (sideDays || []).map((d) => {
+    const r = migrateExerciseListSubs(d.exercises);
+    if (!r.changed) return d;
+    changed = true;
+    return { ...d, exercises: r.exercises };
+  });
+
+  let newActive = active;
+  if (active && Array.isArray(active.exercises)) {
+    const r = migrateExerciseListSubs(active.exercises);
+    if (r.changed) { changed = true; newActive = { ...active, exercises: r.exercises }; }
+  }
+
+  return { customDays: newCustomDays, dayAdds: newDayAdds, sideDays: newSideDays, active: newActive, changed };
 }
 
 export function isCardioExercise(ex) {
@@ -125,12 +178,15 @@ export function pruneSessions(sessions) {
 
 export function toActiveExercise(e, restOverrides) {
   const cardio = e.kind === "cardio" || e.section === "Cardio" || e.muscle === "Cardio";
-  return {
+  // withAutoSubs here is a safety net — the template's exercise should already carry
+  // subs, but any exercise that slipped through without them still gets filled in.
+  return withAutoSubs({
     exId: e.id,
     section: e.section,
     selectedLift: e.best,
     best: e.best,
     subs: e.subs,
+    subsEdited: e.subsEdited,
     kind: e.kind || (cardio ? "cardio" : "lifting"),
     muscle: e.muscle || e.section,
     setsLabel: e.setsLabel,
@@ -138,7 +194,7 @@ export function toActiveExercise(e, restOverrides) {
     rest: restForExercise(e, restOverrides),
     sets: cardio ? [] : Array.from({ length: e.prefill }, () => ({ weight: "", reps: "", done: false })),
     linkedToNext: !!e.linkedToNext,
-  };
+  });
 }
 
 
