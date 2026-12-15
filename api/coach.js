@@ -15,7 +15,11 @@ import { GoogleGenAI } from "@google/genai";
  * private to the user in the way paid-tier traffic is.
  */
 
-const MODEL = "gemini-3.8-flash"; // stable, free tier; pinned deliberately, not the hot-swapped "-latest" alias
+/* Both stable and both free; pinned deliberately rather than the "-latest" alias,
+ * which Google hot-swaps underneath you. The free tier runs on spare capacity, so the
+ * best model answers 503 "high demand" often enough to matter — the second is the
+ * stand-in for those minutes, not a downgrade anyone chose. */
+const MODELS = ["gemini-3.8-flash", "gemini-3.6-flash"];
 const MAX_CONTEXT_CHARS = 120000; // refuse rather than quietly burn the day's quota
 const MAX_QUESTION_CHARS = 2000;
 
@@ -26,6 +30,38 @@ Ground every claim in the data you were given. Quote the actual numbers and date
 Weights are pounds. "Est 1RM" figures are Epley estimates from real sets, not tested maxes; say so when you lean on one. MEV/MAV/MRV are this person's own volume landmarks, which they set, not universal truths.
 
 Answer like a coach who has read the log: short, direct, specific. A couple of sentences for a simple question. No preamble, no restating the question, no bullet lists unless you are genuinely listing several lifts. Give a recommendation when one follows from the data, and say when it does not. Plain text only — no markdown, since the app renders your reply as it stands.`;
+
+// Vercel's default ceiling is 10s; a retry plus a fallback model can outlast that.
+export const config = { maxDuration: 30 };
+
+const overloaded = (err) => {
+  const status = err && (err.status || err.code);
+  return status === 503 || /UNAVAILABLE|high demand|overloaded/i.test(String((err && err.message) || ""));
+};
+
+/* Walk the models in order, giving the first one a second chance before moving on:
+ * "high demand" is usually over in a moment. Anything that is not overload — a bad
+ * key, a used-up quota — is thrown straight out, since another model will not fix it. */
+async function generate(ai, contents) {
+  const call = (model) => ai.models.generateContent({
+    model,
+    contents,
+    config: { systemInstruction: SYSTEM, maxOutputTokens: 1500 },
+  });
+  let last;
+  for (let i = 0; i < MODELS.length; i++) {
+    for (let attempt = 0; attempt < (i === 0 ? 2 : 1); attempt++) {
+      try {
+        return await call(MODELS[i]);
+      } catch (err) {
+        if (!overloaded(err)) throw err;
+        last = err;
+        if (attempt === 0 && i === 0) await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+  }
+  throw last;
+}
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
@@ -55,11 +91,7 @@ export default async function handler(req, res) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: MODEL,
-      contents,
-      config: { systemInstruction: SYSTEM, maxOutputTokens: 1500 },
-    });
+    const response = await generate(ai, contents);
 
     const blocked = response.promptFeedback && response.promptFeedback.blockReason;
     if (blocked) return res.status(200).json({ answer: "I can't answer that one. Try asking about your training." });
@@ -80,6 +112,9 @@ export default async function handler(req, res) {
     const msg = String((err && err.message) || "");
     if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
       return res.status(429).json({ error: "Gemini's free limit is used up for now. Wait a minute, or try again tomorrow." });
+    }
+    if (overloaded(err)) {
+      return res.status(503).json({ error: "Gemini is busy right now — both models said so. Give it a minute and ask again." });
     }
     if (status === 400 && /API key/i.test(msg)) return res.status(401).json({ error: "The deployment's Gemini API key was rejected." });
     if (status === 401 || status === 403) return res.status(401).json({ error: "The deployment's Gemini API key was rejected." });
