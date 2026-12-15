@@ -15,11 +15,16 @@ import { GoogleGenAI } from "@google/genai";
  * private to the user in the way paid-tier traffic is.
  */
 
-/* Both stable and both free; pinned deliberately rather than the "-latest" alias,
- * which Google hot-swaps underneath you. The free tier runs on spare capacity, so the
- * best model answers 503 "high demand" often enough to matter — the second is the
- * stand-in for those minutes, not a downgrade anyone chose. */
-const MODELS = ["gemini-3.8-flash", "gemini-3.6-flash"];
+/* Both stable and free, pinned rather than the "-latest" alias, which Google
+ * hot-swaps underneath you. The second is the stand-in when the first is busy.
+ *
+ * Measured, not assumed: the bigger free models are the wrong tool here. On the same
+ * question gemini-3.8-flash took 61s and gemini-3.6-flash 13s — they spend the token
+ * budget thinking and can return empty text — while gemini-4-hydrogen answered 503.
+ * The lite models reply in under a second and read a training log accurately, which
+ * is the whole job: look up numbers the person already logged. A coach that answers
+ * now beats a cleverer one that times out. */
+const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 const MAX_CONTEXT_CHARS = 120000; // refuse rather than quietly burn the day's quota
 const MAX_QUESTION_CHARS = 2000;
 
