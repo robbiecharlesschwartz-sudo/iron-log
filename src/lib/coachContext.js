@@ -1,6 +1,7 @@
 import { muscleForLift, normalizeLiftName } from "./muscleMapping";
 import { localDayKey } from "./insights";
 import { resolveLandmarks } from "./landmarks";
+import { monthlyTrend } from "./trend";
 
 /* The whole log, written out for the coach to read.
  *
@@ -68,6 +69,79 @@ export function weeklySetsByMuscle(sessions, days = 28, now = Date.now()) {
     .sort((a, b) => b.perWeek - a.perWeek);
 }
 
+/* Per-lift progression.
+ *
+ * "Which lift has stalled?" was answerable from the raw log and still got refused:
+ * finding it means grouping every session by lift, sorting by date and comparing top
+ * sets, which is arithmetic, not judgement. So do the arithmetic here and let the
+ * coach read the answer. Same reasoning as the volume figures above.
+ *
+ * Progress is tracked on estimated 1RM rather than weight, so moving from 135x10 to
+ * 155x5 reads as progress rather than a rep drop.
+ */
+export const STALL_WEEKS = 6; // no new best in six weeks is the plateau worth naming
+
+export function liftProgress(sessions, now = Date.now()) {
+  const byLift = new Map();
+  for (const s of sessions || []) {
+    const t = new Date(s.date).getTime();
+    if (!Number.isFinite(t)) continue;
+    for (const e of s.exercises || []) {
+      const key = normalizeLiftName(e.selectedLift);
+      if (!key) continue;
+      let best = 0, bestSet = "";
+      for (const st of doneSets(e)) {
+        const orm = estOneRm(st.weight, st.reps);
+        if (orm > best) { best = orm; bestSet = `${Number(st.weight) || 0}x${Number(st.reps) || 0}`; }
+      }
+      if (!best) continue;
+      if (!byLift.has(key)) byLift.set(key, { lift: e.selectedLift, points: [] });
+      const row = byLift.get(key);
+      row.lift = e.selectedLift;
+      row.points.push({ t, oneRm: best, set: bestSet });
+    }
+  }
+
+  const out = [];
+  for (const row of byLift.values()) {
+    const pts = row.points.sort((a, b) => a.t - b.t);
+    const peak = pts.reduce((a, b) => (b.oneRm > a.oneRm ? b : a), pts[0]);
+    const trend = monthlyTrend(pts, "oneRm");
+    out.push({
+      lift: row.lift,
+      sessions: pts.length,
+      first: ymd(pts[0].t),
+      last: ymd(pts[pts.length - 1].t),
+      firstOneRm: pts[0].oneRm,
+      lastOneRm: pts[pts.length - 1].oneRm,
+      lastSet: pts[pts.length - 1].set,
+      bestOneRm: peak.oneRm,
+      bestSet: peak.set,
+      bestDate: ymd(peak.t),
+      weeksSinceBest: Math.round(((now - peak.t) / (7 * 86400000)) * 10) / 10,
+      perMonth: trend ? Math.round(trend.perMonth * 10) / 10 : null,
+    });
+  }
+  // Most stalled first, which is the order the question usually wants.
+  return out.sort((a, b) => {
+    if (a.perMonth === null && b.perMonth === null) return b.weeksSinceBest - a.weeksSinceBest;
+    if (a.perMonth === null) return 1;
+    if (b.perMonth === null) return -1;
+    return a.perMonth - b.perMonth;
+  });
+}
+
+function progressLine(p) {
+  const bits = [`${p.sessions} sessions ${p.first} to ${p.last}`];
+  bits.push(`est 1RM ${p.firstOneRm} to ${p.lastOneRm}`);
+  bits.push(p.perMonth === null ? "trend needs 3+ sessions over 3+ weeks" : `${p.perMonth >= 0 ? "+" : ""}${p.perMonth}/mo`);
+  bits.push(`best ${p.bestOneRm} (${p.bestSet}) on ${p.bestDate}, ${p.weeksSinceBest} weeks ago`);
+  const stalled = p.weeksSinceBest >= STALL_WEEKS && p.sessions >= 3;
+  const sliding = p.perMonth !== null && p.perMonth < 0;
+  const flag = stalled || sliding ? `  <-- ${sliding ? "GOING BACKWARDS" : "STALLED"}` : "";
+  return `${p.lift}: ${bits.join("; ")}${flag}`;
+}
+
 function sessionLine(s) {
   const parts = (s.exercises || []).map((e) => {
     const sets = doneSets(e).map((st) => `${Number(st.weight) || 0}x${Number(st.reps) || 0}`).join(",");
@@ -106,6 +180,9 @@ export function buildCoachContext({ sessions = [], profile = {}, landmarkOverrid
     const own = landmarkOverrides && landmarkOverrides[muscle] ? ", own" : "";
     out.push(`${muscle}: ${perWeek}/wk${lm ? ` (MEV ${lm[0]}, MAV ${lm[1]}, MRV ${lm[2]}${own})` : ""}`);
   }
+
+  out.push("", `## PER-LIFT PROGRESSION (most stalled first; STALLED = no new best in ${STALL_WEEKS}+ weeks)`);
+  for (const p of liftProgress(ordered)) out.push(progressLine(p));
 
   out.push("", "## FULL SESSION LOG (newest first; weight x reps, lb)");
   const header = out.join("\n").length;
