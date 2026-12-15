@@ -13,6 +13,8 @@ import { rangeLabel, sessionsInRange } from "../src/lib/excelExport.js";
 import { shouldEnterApp } from "../src/lib/route.js";
 import { groupRestValue, handsOffWithinRound, nextUndone, supersetGroupOf } from "../src/lib/supersets.js";
 import { monthlyTrend, trendLabel, MIN_TREND_DAYS } from "../src/lib/trend.js";
+import { pairedHistory } from "../src/lib/coachAsk.js";
+import { CONTEXT_CHAR_BUDGET, buildCoachContext, estOneRm, personalBests } from "../src/lib/coachContext.js";
 import { DROP_REST_SECONDS, clampRest, dropSetWeight, isDropSet, isWarmupSet, restAfterSet, restForExercise, setRestOverride, suggestedDropWeight, suggestedWarmupWeight, warmupWeight, workingWeightOf } from "../src/lib/restPlan.js";
 
 /* Every test here corresponds to an invariant in PROJECT_OVERVIEW.md §8, and every
@@ -714,4 +716,91 @@ test("the warmup suggestion comes from the same history as the drop", () => {
   assert.equal(suggestedWarmupWeight(prev), 65);
   assert.equal(suggestedDropWeight(prev), 90);
   assert.equal(suggestedWarmupWeight([]), 0, "no history, no suggestion");
+});
+
+/* ---------------------------------------------------------------- */
+/* COACH CONTEXT                                                     */
+/* ---------------------------------------------------------------- */
+
+const coachSessions = [
+  { date: "2026-12-01T10:00:00", dayTitle: "Push A", exercises: [
+    { selectedLift: "Barbell Bench Press", sets: [{ weight: 95, reps: 10 }, { weight: 175, reps: 5 }, { weight: 120, reps: 10 }] },
+  ] },
+  { date: "2026-11-20T10:00:00", dayTitle: "Push A", notes: "", exercises: [
+    { selectedLift: "Barbell Bench Press", notes: "elbow twinge", sets: [{ weight: 185, reps: 1 }] },
+  ] },
+];
+
+test("est 1RM uses Epley and refuses nonsense", () => {
+  assert.equal(estOneRm(100, 1), 103);
+  assert.equal(estOneRm(185, 1), 191);
+  assert.equal(estOneRm(175, 5), 204);
+  assert.equal(estOneRm(0, 5), 0);
+  assert.equal(estOneRm(135, 0), 0);
+});
+
+test("personal bests separate the heaviest set from the best estimated 1RM", () => {
+  const [pb] = personalBests(coachSessions);
+  assert.equal(pb.weight, 185, "heaviest set is the single");
+  assert.equal(pb.date, "2026-11-20");
+  // 175x5 estimates higher than the 185 single, so the two are not the same set.
+  assert.equal(pb.oneRmSet, "175x5");
+  assert.equal(pb.oneRm, 204);
+  assert.ok(pb.oneRm > estOneRm(185, 1), "a heavier single is not automatically the better max");
+});
+
+test("the coach context carries every session, with its notes", () => {
+  const ctx = buildCoachContext({ sessions: coachSessions, profile: { firstName: "Rob", bodyWeight: 180 }, today: "2026-12-15" });
+  assert.match(ctx, /today is 2026-12-15/);
+  assert.match(ctx, /bodyweight 180 lb/);
+  assert.match(ctx, /2 sessions logged, 2026-11-20 to 2026-12-01/);
+  assert.match(ctx, /2026-12-01 Push A: Barbell Bench Press 95x10,175x5,120x10/);
+  assert.match(ctx, /note: elbow twinge/, "a set note the coach would need is not dropped");
+});
+
+test("an empty log says so rather than inventing a baseline", () => {
+  const ctx = buildCoachContext({ sessions: [] });
+  assert.match(ctx, /No sessions logged yet/);
+  assert.ok(!/PERSONAL BESTS/.test(ctx), "no bests section when there is nothing to best");
+});
+
+test("the context stays inside the token budget", () => {
+  const session = (i, exercises) => ({
+    date: new Date(Date.now() - i * 86400000).toISOString(),
+    dayTitle: "Push A",
+    exercises,
+  });
+  const bench = { selectedLift: "Barbell Bench Press", sets: [{ weight: 135, reps: 10 }, { weight: 135, reps: 10 }] };
+
+  // Three years of ordinary training fits whole — nothing is dropped at a realistic size.
+  const realistic = Array.from({ length: 600 }, (_, i) => session(i, [bench]));
+  const small = buildCoachContext({ sessions: realistic });
+  assert.ok(small.length <= CONTEXT_CHAR_BUDGET + 200, `context is ${small.length} chars`);
+  assert.ok(!/left out to fit/.test(small), "600 ordinary sessions should all fit");
+
+  // Past the budget it trims instead of sending a request that costs more than it should.
+  const huge = Array.from({ length: 900 }, (_, i) => session(i, Array.from({ length: 10 }, () => bench)));
+  const big = buildCoachContext({ sessions: huge });
+  assert.ok(big.length <= CONTEXT_CHAR_BUDGET + 200, `context is ${big.length} chars`);
+  assert.match(big, /sessions left out to fit/, "says when it dropped history instead of hiding it");
+  assert.match(big, new RegExp(localDayKey() + " Push A"), "the newest session survives the trim");
+});
+
+test("landmarks say whether the person set them", () => {
+  const recent = [{ date: new Date().toISOString(), dayTitle: "Push", exercises: [
+    { selectedLift: "Barbell Bench Press", sets: [{ weight: 135, reps: 10 }] },
+  ] }];
+  const own = buildCoachContext({ sessions: recent, landmarkOverrides: { Chest: [11, 12, 13] } });
+  assert.match(own, /Chest: .*MEV 11, MAV 12, MRV 13, own/);
+  const dflt = buildCoachContext({ sessions: recent });
+  assert.match(dflt, /Chest: .*MEV 6, MAV 10, MRV 20\)/);
+});
+
+test("a question that failed is not replayed as conversation", () => {
+  const answered = [{ role: "user", content: "a" }, { role: "assistant", content: "b" }];
+  assert.deepEqual(pairedHistory(answered), answered, "complete pairs survive");
+  assert.deepEqual(pairedHistory([...answered, { role: "user", content: "failed" }]), answered);
+  assert.deepEqual(pairedHistory([{ role: "user", content: "failed" }]), []);
+  assert.deepEqual(pairedHistory([]), []);
+  assert.deepEqual(pairedHistory(undefined), []);
 });
